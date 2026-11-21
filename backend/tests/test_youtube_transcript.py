@@ -38,6 +38,8 @@ VIDEO_ID = "jNQXAC9IVRw"
         f"https://www.youtube.com/embed/{VIDEO_ID}",
         f"https://www.youtube-nocookie.com/embed/{VIDEO_ID}",
         f"https://www.youtube.com/live/{VIDEO_ID}",
+        f"https://www.youtube.com/v/{VIDEO_ID}",
+        f"https://music.youtube.com/watch?v={VIDEO_ID}",
         f"  {VIDEO_ID}  ",
     ],
 )

@@ -158,8 +158,9 @@ PostgreSQL は `source_type IN ('youtube', 'file')` を `= ANY (ARRAY[...])` と
 
 | 確認 | 結果 |
 |------|------|
-| `docker compose exec backend pytest` | `86 passed, 1 warning`（内訳: health 2、sources 12、取り込み API 22、パーサ 19、YouTube サービス 31） |
-| わざとバグを入れたときにテストが失敗するか | 字幕の優先順を逆にすると 2 件、DB の `ON DELETE CASCADE` を外すと 1 件が失敗した。元に戻して 86 件成功 |
+| `docker compose exec backend pytest` | `88 passed, 1 warning`（内訳: health 2、sources 12、取り込み API 22、パーサ 19、YouTube サービス 33） |
+| わざとバグを入れたときにテストが失敗するか | 字幕の優先順を逆にすると 2 件、DB の `ON DELETE CASCADE` を外すと 1 件が失敗した。元に戻して成功 |
+| レビューを受けて追加した URL のテスト（`/v/ID`、`music.youtube.com`） | 2 件とも成功。プログラムから両方への対応を外すと、この 2 件が失敗した。元に戻して 88 件成功 |
 | `POST /api/sources/youtube` `{"url":"https://www.youtube.com/watch?v=jNQXAC9IVRw"}` | HTTP 201。`title` は oEmbed の `Me at the zoo`、`cue_count` は 6 |
 | `{"url":"https://youtu.be/dQw4w9WgXcQ"}`（人が付けた字幕と自動生成の字幕の両方がある動画） | HTTP 201。`cue_count` は 61。ログは `language=en generated=False` で、人が付けた字幕を選んだ |
 | 存在しない動画 `{"video_id":"AAAAAAAAAAA"}` | HTTP 422 `YOUTUBE_TRANSCRIPT_UNAVAILABLE`、「動画が見つかりません。…」 |
