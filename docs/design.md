@@ -811,7 +811,8 @@ PBL-individual/
 ├── docs/
 │   ├── requirements.md
 │   ├── design.md
-│   └── workflow-rules.md
+│   ├── workflow-rules.md
+│   └── verification-log.md
 ├── frontend/
 │   ├── Dockerfile
 │   ├── package.json
@@ -904,7 +905,8 @@ services:
       - ./frontend:/app
       - frontend_node_modules:/app/node_modules
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
 
   backend:
     build: ./backend
@@ -923,6 +925,18 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
 
   db:
     image: postgres:16
@@ -939,6 +953,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+      start_period: 10s
 
 volumes:
   postgres_data:
@@ -946,6 +961,7 @@ volumes:
 ```
 
 - バックエンドは DB のヘルスチェック成功後に起動する
+- フロントエンドは、バックエンドの `GET /api/health` が成功してから起動する
 - 開発時はソースをマウントし、ホットリロードを有効にする
 - 公開用の Compose または別ホスティングは TBD-005 確定後に追記する
 
@@ -1016,3 +1032,4 @@ PostgreSQL の採用は 2026-11-21 に確定した。画面の見た目は Duoli
 | 0.3 | 2026-11-21 | Edgar | 構成図・ER図・Docker 構成図を Mermaid に書き換え |
 | 0.4 | 2026-11-21 | Edgar | TBD-001 確定を反映。文法解説キャッシュと AI 使用回数のテーブル・API・環境変数（`GROQ_API_KEY` 等）を追加。UI 方針（Duolingo 風）を追記 |
 | 0.5 | 2026-11-21 | Griff | ヘルスチェックに DB 接続結果を追加。技術スタックの版を確定。Compose のダミー値フォールバックと `frontend_node_modules` を追記 |
+| 0.6 | 2026-11-21 | Griff | DB ヘルスチェックに start_period を追加。フロントエンドはバックエンドのヘルスチェック成功後に起動する。ディレクトリ構成に verification-log を追加 |
