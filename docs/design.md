@@ -8,11 +8,11 @@
 
 ```mermaid
 flowchart TB
-    B["ブラウザ<br/>学習画面（埋め込みプレイヤー・字幕一覧・単語ポップアップ）<br/>単語帳"]
+    B["ブラウザ<br/>学習画面（埋め込みプレイヤー・字幕一覧・単語ポップアップ）<br/>単語帳 / AI使用回数"]
     F["Frontend コンテナ<br/>Next.js :3000"]
     Y["YouTube（外部）<br/>公式埋め込みプレイヤー"]
-    BE["Backend コンテナ<br/>FastAPI :8000<br/>字幕取得・解析 / 単語帳 API"]
-    X["外部 API（候補）<br/>字幕取得ライブラリ / 英英辞書 API"]
+    BE["Backend コンテナ<br/>FastAPI :8000<br/>字幕取得・解析 / 単語帳 / 文法解説 API"]
+    X["外部資源（候補）<br/>字幕取得ライブラリ / 英英辞書 API<br/>CMUdict（カタカナ） / Groq（文法解説）"]
     DB[("Postgres コンテナ<br/>PostgreSQL :5432")]
     B -->|HTTP| F
     B -->|埋め込み再生| Y
@@ -21,7 +21,7 @@ flowchart TB
     BE -->|SQL| DB
 ```
 
-フロントエンドは画面表示とプレイヤー制御を担当し、字幕取得・ファイル解析・辞書参照・単語帳の永続化はバックエンドが担当する。
+フロントエンドは画面表示とプレイヤー制御を担当し、字幕取得・ファイル解析・辞書参照・単語帳の永続化はバックエンドが担当する。カタカナ読み（CMUdict）と文法解説（Groq、キャッシュ付き）もバックエンドが担当する（FR-010〜FR-012。MVP 後）。
 
 ### 1.2 稼働環境と構成
 
@@ -76,13 +76,30 @@ erDiagram
         UUID cue_id FK
         TIMESTAMPTZ created_at
     }
+    grammar_explanation_cache {
+        UUID id PK
+        VARCHAR sentence_hash UK
+        TEXT sentence_text
+        TEXT explanation
+        VARCHAR model
+        TIMESTAMPTZ created_at
+    }
+    ai_usage_daily {
+        DATE usage_date PK
+        INTEGER request_count
+        TIMESTAMPTZ updated_at
+    }
 ```
 
 - `sources`: 学習対象（YouTube 動画、またはアップロードした字幕ファイル）
 - `subtitle_cues`: 1行分の字幕（開始・終了時刻と本文）
 - `vocabulary_items`: 単語帳の1件（単語 + 出典のセリフ）
+- `grammar_explanation_cache`: 文法解説のキャッシュ（FR-011。同じセリフで無料枠を二度使わない）
+- `ai_usage_daily`: 日ごとの AI 使用回数（FR-012）
 
 辞書APIの応答を短期間キャッシュする場合は、将来 `word_cache` テーブルを追加してよい。MVP では必須としない。
+
+`grammar_explanation_cache` と `ai_usage_daily` は FR-011 / FR-012 の実装時に追加する。カタカナ読み（FR-010）は CMUdict から都度生成し、専用テーブルは置かない。単語帳へ残す場合は、`vocabulary_items` に `katakana` カラムを追加してよい。
 
 ### 2.2 テーブル定義
 
@@ -156,6 +173,43 @@ erDiagram
 - PRIMARY KEY (`id`)
 - INDEX (`created_at`)
 - INDEX (`word`)
+
+#### grammar_explanation_cache テーブル（FR-011 実装時）
+
+| カラム名 | 型 | NULL | デフォルト | 説明 |
+|---------|------|------|-----------|------|
+| id | UUID | NO | gen_random_uuid() | 主キー |
+| sentence_hash | VARCHAR(64) | NO | - | 正規化したセリフのハッシュ（SHA-256 の hex を想定） |
+| sentence_text | TEXT | NO | - | キャッシュしたセリフ本文（確認・デバッグ用） |
+| explanation | TEXT | NO | - | 生成した文法解説 |
+| model | VARCHAR(100) | YES | NULL | 生成に使ったモデル名（例: `gpt-oss-120b`） |
+| created_at | TIMESTAMPTZ | NO | now() | 作成日時 |
+
+**制約**:
+
+- UNIQUE (`sentence_hash`)
+
+**インデックス**:
+
+- PRIMARY KEY (`id`)
+- UNIQUE INDEX (`sentence_hash`)
+
+セリフの正規化は、前後空白の除去と連続空白の圧縮を基本とする。同一内容とみなしたセリフは、同じハッシュになり、無料枠を再消費しない。
+
+#### ai_usage_daily テーブル（FR-012 実装時）
+
+| カラム名 | 型 | NULL | デフォルト | 説明 |
+|---------|------|------|-----------|------|
+| usage_date | DATE | NO | - | 使用日（アプリが動いているタイムゾーン、Asia/Tokyo） |
+| request_count | INTEGER | NO | 0 | その日に無料枠を消費した回数（キャッシュヒットは含めない） |
+| updated_at | TIMESTAMPTZ | NO | now() | 最終更新日時 |
+
+**制約**:
+
+- PRIMARY KEY (`usage_date`)
+- `request_count` >= 0
+
+日次の上限値（目安: 1,000）は環境変数 `GROQ_DAILY_REQUEST_LIMIT` で持ち、テーブルには持たない。ログイン導入前は、日付ごとの 1 行で足りる。
 
 ---
 
@@ -283,6 +337,7 @@ Response:
 - 語釈がない場合は `WORD_NOT_FOUND`（404）
 - 外部API障害は `EXTERNAL_API_ERROR`（502）
 - 候補の外部API: Free Dictionary API。エンドポイントやレスポンス差はサービス層で吸収し、上記の内部形式に正規化する
+- FR-010 実装後は、レスポンスに `katakana`（例: `"ハロー"`）を追加する。CMUdict で変換できない場合は `null` とする
 
 ### 3.6 単語帳API
 
@@ -348,6 +403,75 @@ Response:
 - 存在しない ID は `NOT_FOUND`（404）
 - `source_id` / `cue_id` は省略可（語釈のみ保存する場合など）
 
+### 3.7 カタカナ読みAPI（FR-010 実装時）
+
+単語ポップアップでは 3.5 の辞書APIに `katakana` を載せることを基本とする。カタカナだけが必要な場合は、次でも取得できる。
+
+```
+GET /api/pronunciation/katakana?word=hello
+- CMUdict を用いて、単語のカタカナ読みを返す
+
+Response:
+{
+  "word": "hello",
+  "katakana": "ハロー"
+}
+```
+
+- `word` は必須。空や不正な値は `INVALID_REQUEST`
+- 変換できない場合は `WORD_NOT_FOUND`（404）
+- 外部APIは呼び出さない
+
+### 3.8 文法解説API（FR-011 / FR-012 実装時）
+
+```
+POST /api/explanations/grammar
+- セリフの文法解説を返す。キャッシュがあればそれを使い、なければ無料枠の AI API で生成する
+
+Request:
+{
+  "sentence": "Hello, how are you?",
+  "cue_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+}
+
+Response:
+{
+  "sentence": "Hello, how are you?",
+  "explanation": "Hello, how are you? は相手の調子を尋ねる疑問文です。...",
+  "cached": false,
+  "model": "gpt-oss-120b",
+  "usage": {
+    "date": "2026-11-21",
+    "used": 4,
+    "limit": 1000
+  }
+}
+```
+
+- `sentence` は必須。`cue_id` は省略可
+- キャッシュに当たった場合は `cached` を `true` とし、`used` は増やさない
+- キャッシュがなく、当日の使用回数が上限に達している場合は `AI_QUOTA_EXCEEDED`（429）。AI は呼び出さない
+- 外部 AI API の障害は `EXTERNAL_API_ERROR`（502）
+- 第一候補は Groq の `gpt-oss-120b`。モデル名は環境変数で切り替えられるようにする
+
+### 3.9 AI 使用状況API（FR-012 実装時）
+
+```
+GET /api/ai/usage
+- 本日の AI 使用回数と上限を返す
+
+Response:
+{
+  "date": "2026-11-21",
+  "used": 4,
+  "limit": 1000,
+  "remaining": 996
+}
+```
+
+- `remaining` は `max(limit - used, 0)` とする
+- フロントエンドは、この値をヘッダー等に表示する
+
 ---
 
 ## 4. モジュール設計
@@ -362,10 +486,16 @@ Response:
 | `app.api.sources` | YouTube 字幕取得、ファイルアップロード、ソース取得のエンドポイント |
 | `app.api.dictionary` | 単語の意味取得エンドポイント |
 | `app.api.vocabulary` | 単語帳の作成・一覧・削除エンドポイント |
+| `app.api.pronunciation` | カタカナ読みエンドポイント（FR-010 実装時） |
+| `app.api.explanations` | 文法解説エンドポイント（FR-011 実装時） |
+| `app.api.ai_usage` | AI 使用状況エンドポイント（FR-012 実装時） |
 | `app.services.youtube_transcript` | URL / 動画IDの正規化と字幕取得（`youtube-transcript-api` 等の差し替え点） |
 | `app.services.subtitle_parser` | `.srt` / `.vtt` の解析とミリ秒への変換 |
 | `app.services.dictionary` | 外部辞書APIの呼び出しと内部形式への正規化 |
-| `app.models` | SQLAlchemy モデル（sources, subtitle_cues, vocabulary_items） |
+| `app.services.katakana` | CMUdict の読み込みと ARPAbet からカタカナへの変換（FR-010 実装時） |
+| `app.services.grammar` | 文法解説の生成（Groq 等）とキャッシュ参照（FR-011 実装時） |
+| `app.services.ai_usage` | 日次の使用回数の取得・加算と上限判定（FR-012 実装時） |
+| `app.models` | SQLAlchemy モデル（sources, subtitle_cues, vocabulary_items。FR-011 / FR-012 では cache / usage も追加） |
 | `app.schemas` | リクエスト / レスポンスの Pydantic スキーマ |
 | `app.database` | DB セッションと接続 |
 | `app.config` | 環境変数から設定を読み込む |
@@ -381,7 +511,9 @@ Response:
 | `app/vocabulary/page` | 単語帳一覧 |
 | `components/YoutubePlayer` | YouTube IFrame Player のラップ。再生位置の通知とシーク |
 | `components/CueList` | 字幕一覧、現在行のハイライト、行クリック |
-| `components/WordPopup` | 意味・発音の表示と保存 |
+| `components/WordPopup` | 意味・発音・（FR-010 実装後は）カタカナ読みの表示と保存 |
+| `components/GrammarPanel` | セリフの文法解説の表示（FR-011 実装時） |
+| `components/AiUsageCounter` | AI 使用回数と上限の表示（FR-012 実装時） |
 | `lib/api` | バックエンド API クライアント |
 
 ---
@@ -390,13 +522,13 @@ Response:
 
 ### 5.1 画面構成
 
-画面は3つとする。MVP の導線は「トップ → 学習画面 → 単語ポップアップ / 単語帳」である。
+画面は3つとする。MVP の導線は「トップ → 学習画面 → 単語ポップアップ / 単語帳」である。見た目の方針は 5.5 に従う。
 
 #### トップ画面（`/`）
 
 ```
 ┌─────────────────────────────────────────────┐
-│ Header            英語字幕学習アプリ   [単語帳] │
+│ Header   英語字幕学習アプリ  🔥3日  XP  [単語帳] │
 ├─────────────────────────────────────────────┤
 │ YouTube から学ぶ                              │
 │ [ URL または動画IDを入力する          ] [取得] │
@@ -412,7 +544,7 @@ Response:
 
 ```
 ┌─────────────────────────────────────────────┐
-│ Header   タイトル          [トップ] [単語帳]   │
+│ Header  タイトル  🔥3日 XP  AI 3/1000 [トップ][単語帳] │
 ├──────────────────────┬──────────────────────┤
 │ YouTube 埋め込み      │ 字幕一覧              │
 │ プレイヤー            │  00:01  Hello, how   │
@@ -423,7 +555,7 @@ Response:
 │                                             │
 │  （単語クリック時）                           │
 │  ┌─────────────────────────────────────┐    │
-│  │ hello    /həˈloʊ/                   │    │
+│  │ hello  ハロー  /həˈloʊ/              │    │
 │  │ Used as a greeting...               │    │
 │  │            [単語帳に保存]  [閉じる]   │    │
 │  └─────────────────────────────────────┘    │
@@ -431,6 +563,8 @@ Response:
 ```
 
 - `source_type=file` かつ `youtube_video_id` がない場合は、左側のプレイヤーを出さず、字幕一覧のみを表示する
+- ヘッダーの連続学習日数と XP は、画面をまたいで表示する。AI 使用回数（例: `AI 3/1000`）は FR-012 実装後に出す
+- 単語ポップアップのカタカナ読みは FR-010 実装後に出す
 
 #### 単語帳画面（`/vocabulary`）
 
@@ -452,8 +586,8 @@ Response:
 | 画面 | パス | 利用する機能 |
 |------|------|----------------|
 | トップ | `/` | FR-001, FR-002 |
-| 学習画面 | `/study/[sourceId]` | FR-003, FR-004, FR-005（保存） |
-| 単語帳 | `/vocabulary` | FR-005（一覧・削除・出典へ戻る） |
+| 学習画面 | `/study/[sourceId]` | FR-003, FR-004, FR-005（保存）。MVP 後は FR-010, FR-011, FR-012 |
+| 単語帳 | `/vocabulary` | FR-005（一覧・削除・出典へ戻る）。MVP 後は FR-010（カタカナ） |
 
 ### 5.3 プレイヤーと字幕の同期
 
@@ -468,6 +602,10 @@ Response:
 - クリックされた語を対象とする（行全体ではない）
 - 前後の句読点を除き、辞書引き用に正規化する（大文字小文字の差は辞書側またはサービス層で吸収する）
 - フレーズ選択は MVP の対象外とする（単一トークンを基本とする）
+
+### 5.5 画面の見た目
+
+画面の見た目は Duolingo を参考にする。白を基調とし、主なボタンは鮮やかな緑で、下にフチのついたやや厚みのある形とする。ヘッダーには連続学習日数と XP ゲージを置く。公式のロゴ、キャラクター、商品名そのものは使わない（雰囲気だけを参考にする）。
 
 ---
 
@@ -524,7 +662,8 @@ Response:
 | NOT_FOUND | リソースが見つからない | 404 |
 | WORD_NOT_FOUND | 単語の語釈が見つからない | 404 |
 | YOUTUBE_TRANSCRIPT_UNAVAILABLE | YouTube 字幕を取得できない | 422 |
-| EXTERNAL_API_ERROR | 外部API（辞書など）の障害 | 502 |
+| AI_QUOTA_EXCEEDED | AI の無料枠の上限に達した | 429 |
+| EXTERNAL_API_ERROR | 外部API（辞書や AI など）の障害 | 502 |
 | INTERNAL_ERROR | 内部エラー | 500 |
 
 フロントエンドは `message` をユーザー向けに表示する。字幕取得失敗時は、ファイル読み込みへの案内を添えてよい。
@@ -569,6 +708,9 @@ Response:
 - 字幕ファイルの解析（2MB 以下）: 数秒以内
 - YouTube 字幕取得: 外部ライブラリの応答に依存する。バックエンドはタイムアウトを設ける（目安: 30秒）
 - 辞書API: 外部APIの応答に依存する。バックエンドはタイムアウトを設ける（目安: 5秒）
+- カタカナ読み: ローカル変換のため、1秒以内を目標とする
+- 文法解説（キャッシュヒット）: 1秒以内
+- 文法解説（新規生成）: 外部 AI API の応答に依存する。バックエンドはタイムアウトを設ける（目安: 30秒）
 
 ### 9.2 最適化戦略
 
@@ -595,6 +737,8 @@ Response:
 | 字幕取得 | youtube-transcript-api（候補） | 非公式。差し替え可能なサービス層に閉じる |
 | 字幕解析 | 自前パーサ、または軽量ライブラリ | `.srt` / `.vtt` |
 | 辞書参照 | Free Dictionary API（候補） | バックエンドから呼び出す |
+| カタカナ読み | CMU Pronouncing Dictionary | 無料。ARPAbet からカタカナへ変換する。FR-010 実装時 |
+| 文法解説 | Groq API（第一候補） | 無料枠。モデル例: `gpt-oss-120b`。日次上限の目安は 1,000 リクエスト。FR-011 実装時 |
 
 ### 10.2 フロントエンド
 
@@ -631,6 +775,9 @@ Response:
 | FRONTEND_ORIGIN | CORS で許可するオリジン | http://localhost:3000 |
 | NEXT_PUBLIC_API_BASE_URL | フロントから見た API のベース URL | http://localhost:8000 |
 | DICTIONARY_API_BASE_URL | 辞書APIのベース URL（任意） | （候補サービスの URL。確定後に記入） |
+| GROQ_API_KEY | Groq API キー（FR-011 実装時） | （実値は `.env` のみ。`.env.example` には空またはダミー） |
+| GROQ_MODEL | 文法解説に使うモデル名 | gpt-oss-120b |
+| GROQ_DAILY_REQUEST_LIMIT | 1 日あたりの AI リクエスト上限 | 1000 |
 | LOG_LEVEL | ログレベル | INFO |
 
 ### 11.2 設定ファイル
@@ -691,17 +838,23 @@ PBL-individual/
 │       │   ├── health.py
 │       │   ├── sources.py
 │       │   ├── dictionary.py
-│       │   └── vocabulary.py
+│       │   ├── vocabulary.py
+│       │   ├── pronunciation.py
+│       │   ├── explanations.py
+│       │   └── ai_usage.py
 │       └── services/
 │           ├── youtube_transcript.py
 │           ├── subtitle_parser.py
-│           └── dictionary.py
+│           ├── dictionary.py
+│           ├── katakana.py
+│           ├── grammar.py
+│           └── ai_usage.py
 └── tests/
     ├── backend/
     └── frontend/
 ```
 
-実装の進みに合わせてテスト配置やファイル分割を変えてよいが、`docs/` と3コンテナ構成は維持する。
+実装の進みに合わせてテスト配置やファイル分割を変えてよいが、`docs/` と3コンテナ構成は維持する。`pronunciation.py` / `explanations.py` / `ai_usage.py` および対応するサービスは、FR-010〜FR-012 の実装時に追加する。
 
 ---
 
@@ -749,6 +902,9 @@ services:
       DATABASE_URL: ${DATABASE_URL}
       FRONTEND_ORIGIN: ${FRONTEND_ORIGIN}
       DICTIONARY_API_BASE_URL: ${DICTIONARY_API_BASE_URL:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-gpt-oss-120b}
+      GROQ_DAILY_REQUEST_LIMIT: ${GROQ_DAILY_REQUEST_LIMIT:-1000}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     volumes:
       - ./backend:/app
@@ -809,6 +965,17 @@ volumes:
 5. 保存時、`POST /api/vocabulary` に単語と出典セリフを渡す
 6. 単語帳画面は `GET /api/vocabulary` で一覧する
 
+### 14.4 文法解説を表示する（FR-011 / FR-012 実装時）
+
+1. ユーザーが学習画面で、対象セリフの文法解説を要求する
+2. フロントエンドが `POST /api/explanations/grammar` を呼び出す
+3. バックエンドがセリフを正規化してハッシュし、`grammar_explanation_cache` を探す
+4. キャッシュがあれば、使用回数を増やさずに解説を返す（`cached: true`）
+5. キャッシュがなければ、当日の `ai_usage_daily.request_count` を上限と比較する
+6. 上限に達していれば `AI_QUOTA_EXCEEDED` を返し、AI は呼び出さない
+7. 上限未満なら Groq 等で解説を生成し、キャッシュへ保存し、使用回数を 1 増やす
+8. フロントエンドは解説と、`GET /api/ai/usage`（またはレスポンス内の `usage`）を画面に表示する
+
 ---
 
 ## 15. 未確定事項が設計に与える影響
@@ -817,13 +984,13 @@ volumes:
 
 | ID | 設計上の扱い |
 |----|----------------|
-| TBD-001（提出期限） | 本設計の範囲は MVP（FR-001〜FR-005）に留める。期限確定後に工程を調整する |
+| TBD-001（提出期限） | 確定済み。レポート提出は 2026-12-03、発表はその翌週（2026-12-07 の週）。本設計の実装範囲は当面 MVP（FR-001〜FR-005）に留める。FR-010 はストレッチ、FR-011 / FR-012 のテーブル・API は本設計に含めるが、実装は MVP 後とする |
 | TBD-002（ログイン） | 認証なし、`users` テーブルなし。必要になったら認証と `user_id` を追加する |
 | TBD-003（和訳を MVP に含めるか） | 和訳API・和訳用カラムは設けない。必要になったら追記する |
 | TBD-004（ファイル読み込み方式でよいか） | 本設計では FR-002 を含む。不採用となった場合はアップロードAPIと `source_type=file` を外す |
 | TBD-005（公開するか） | ローカルの Docker Compose のみを正とする。公開構成は追記する |
 
-PostgreSQL の採用は 2026-11-21 に確定した。
+PostgreSQL の採用は 2026-11-21 に確定した。画面の見た目は Duolingo を参考にする方針も、同日に確定した。
 
 ---
 
@@ -832,3 +999,6 @@ PostgreSQL の採用は 2026-11-21 に確定した。
 | バージョン | 日付 | 変更者 | 変更内容 |
 |-----------|------|--------|----------|
 | 0.1 | 2026-11-21 | Edgar | 初版作成（たたき台。未確定事項を設計へ反映） |
+| 0.2 | 2026-11-21 | Edgar | データベースを PostgreSQL に確定 |
+| 0.3 | 2026-11-21 | Edgar | 構成図・ER図・Docker 構成図を Mermaid に書き換え |
+| 0.4 | 2026-11-21 | Edgar | TBD-001 確定を反映。文法解説キャッシュと AI 使用回数のテーブル・API・環境変数（`GROQ_API_KEY` 等）を追加。UI 方針（Duolingo 風）を追記 |
