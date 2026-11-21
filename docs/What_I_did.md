@@ -1,0 +1,110 @@
+# 開発記録（What I did）
+
+このファイルは、レポート提出用の開発記録です。今回のPBL開発だけで使い、提出前に削除する予定です。
+
+各プルリクエストで「何を追加・変更したか」を1節ずつ書いていきます。確認手順の詳細は [`docs/verification-log.md`](./verification-log.md) にあり、このファイルからはリンクします。
+
+---
+
+## 書き方（次のプルリクエスト用）
+
+下のひな形をコピーして、このファイルの末尾に1節足してください。同じプルリクエストの中で追記します。
+
+## （簡潔な題名）（PR #番号）
+
+- **日付**: YYYY-MM-DD
+- **issue**: （リンク）
+- **プルリクエスト**: （リンク）
+- **何をしたか**:
+- **追加したファイル**:
+- **変更したファイル**:
+- **なぜ**:
+- **どう確かめたか**: （1行と [`docs/verification-log.md`](./verification-log.md) へのリンク。確認ログがなければ、その旨を書く）
+- **つまずいたこと**: （なければ、この項目は書かなくてよい）
+
+---
+
+## Docker Compose で開発環境を起動する（PR #9）
+
+- **日付**: 2026-11-21
+- **issue**: [#1](https://github.com/kumashii/PBL-individual/issues/1)
+- **プルリクエスト**: [#9](https://github.com/kumashii/PBL-individual/pull/9)（マージ済み）
+- **何をしたか**:
+  `docker compose up` で、画面（Next.js）、API（FastAPI）、データベース（PostgreSQL）の3つをまとめて起動できるようにした。起動順は、データベースが正常になってから API、API が正常になってから画面、である。API の `GET /api/health` は、データベースにつながるときは成功、つながらないときは失敗を返す。起動手順を README に書き、秘密情報用の `.env` は Git に載せないようにした。Alembic（データベースの表を安全に作る仕組み）は、この時点では入れておらず、次の issue #2 に回した。
+- **追加したファイル**:
+  - 全体: `docker-compose.yml`、`.env.example`、`.gitignore`、`README.md`
+  - バックエンド: `backend/Dockerfile`、`backend/.dockerignore`、`backend/requirements.txt`、`backend/app/__init__.py`、`backend/app/main.py`、`backend/app/config.py`、`backend/app/database.py`、`backend/app/api/__init__.py`、`backend/app/api/health.py`
+  - フロントエンド: `frontend/Dockerfile`、`frontend/.dockerignore`、`frontend/docker-entrypoint.sh`、`frontend/package.json`、`frontend/package-lock.json`、`frontend/tsconfig.json`、`frontend/next.config.ts`、`frontend/next-env.d.ts`、`frontend/src/app/layout.tsx`、`frontend/src/app/page.tsx`、`frontend/src/app/globals.css`
+  - 文書: `docs/verification-log.md`
+- **変更したファイル**:
+  - `docs/design.md`（ヘルスチェックの約束、Compose の起動順、ディレクトリ構成を実装に合わせた）
+- **なぜ**:
+  あとから学習機能を足していくために、まず手元で画面・API・データベースをまとめて起動できる土台が必要だった（issue #1）。
+- **どう確かめたか**:
+  3つのコンテナが起動し、トップページが表示され、データベースの起動・停止に合わせてヘルスチェックが成功・失敗することを確認した。詳細は [`docs/verification-log.md`](./verification-log.md) の「環境構築（issue #1）」と「レビュー反映」を参照。
+- **つまずいたこと**:
+  レビューを受けて、起動順（データベース → API → 画面）と、Docker のコピー対象から `.env` を外す設定を直した。また、確認に使った環境では Docker の通信設定の都合で、最初のヘルスチェックが失敗した。アプリの不具合ではなく、通常の Docker 環境では不要な対処だった。詳細は検証ログに記録している。
+
+---
+
+## ブランチの流れとルールを更新する（PR #11）
+
+- **日付**: 2026-11-21
+- **issue**: [#10](https://github.com/kumashii/PBL-individual/issues/10)
+- **プルリクエスト**: [#11](https://github.com/kumashii/PBL-individual/pull/11)（マージ済み）
+- **何をしたか**:
+  `docs/workflow-rules.md` を、新しい進め方に合わせて直した（バージョン 0.2 から 0.3）。作業ブランチは `dev` から切り、プルリクエストも `dev` 向けに出す流れにした。「環境とリリース」の節を追加し、dev（手元の開発）、stg（公開前の確認）、prod（本番）の意味と、本番へ出すときのルールを書いた。issue の閉じ方（`Closes #N` は既定ブランチへのマージでしか自動で閉じないこと）と、ボット同士で勝手に会話しない・レビューはユーザーの指示があるときだけ行う、という決め事も追記した。既定ブランチは `main` のまま（変更するかどうかはユーザーが判断する）と明記した。
+- **追加したファイル**:
+  なし
+- **変更したファイル**:
+  - `docs/workflow-rules.md`
+- **なぜ**:
+  ブランチの使い方と、公開の流れ（dev / stg / prod）を文書に残し、あとから迷わないようにするため（issue #10）。
+- **どう確かめたか**:
+  ドキュメントだけの変更で、コードへの影響はないことを確認した。この変更についての検証ログ追記はない。
+- **つまずいたこと**:
+  （なし）
+
+---
+
+## Alembic と sources の仮保存で画面から DB までつなぐ（PR #12）未マージ（レビュー待ち）
+
+- **日付**: 2026-11-21
+- **issue**: [#2](https://github.com/kumashii/PBL-individual/issues/2)
+- **プルリクエスト**: [#12](https://github.com/kumashii/PBL-individual/pull/12)（未マージ）
+- **何をしたか**:
+  画面から API を通して、データベースの `sources` 表に表示名を保存し、一覧を画面に戻す「細い道」を通した。Alembic を入れ、最初のマイグレーションで `sources` 表を作る。backend コンテナの起動時に、そのマイグレーションを自動で当てる。`POST /api/sources` で保存し、`GET /api/sources` で新しい順の一覧を返す。空の表示名や 500 文字を超える表示名は受け付けない。トップページに仮のフォームを置き、送ると一覧の先頭に出る。設計書・要件定義書・README・検証ログも実装に合わせた。
+- **追加したファイル**:
+  - Alembic: `backend/alembic.ini`、`backend/alembic/env.py`、`backend/alembic/script.py.mako`、`backend/alembic/versions/0001_sources_create_sources_table.py`、`backend/docker-entrypoint.sh`
+  - バックエンド: `backend/app/models.py`、`backend/app/schemas.py`、`backend/app/api/sources.py`、`backend/app/api/errors.py`
+  - フロントエンド: `frontend/src/lib/api.ts`、`frontend/src/components/ProvisionalSourceForm.tsx`
+- **変更したファイル**:
+  - `backend/Dockerfile`、`backend/requirements.txt`、`backend/app/main.py`、`backend/app/database.py`
+  - `frontend/src/app/page.tsx`、`frontend/src/app/globals.css`
+  - `docs/design.md`、`docs/requirements.md`、`docs/verification-log.md`、`README.md`
+- **なぜ**:
+  環境はできたが、まだ画面からデータベースへデータを届ける道がなかった。本格的な学習機能の前に、保存と一覧だけを先につないでおくため（issue #2）。
+- **どう確かめたか**:
+  起動時に表が作られること、保存と一覧、画面からの送信、入力チェック、ボリュームを消したあとの作り直し、データベース停止時のヘルスチェックを確認した。詳細は、PR #12 側の [`docs/verification-log.md`](https://github.com/kumashii/PBL-individual/blob/feature/alembic-sources-thin-path/docs/verification-log.md)（「細い道（issue #2）」）を参照。この記録は、#12 が `dev` にマージされると、このリポジトリの検証ログにも入る。
+- **つまずいたこと**:
+  （なし）
+
+---
+
+## 開発記録 What_I_did.md を追加する（本プルリクエスト）
+
+- **日付**: 2026-11-21
+- **issue**: [#13](https://github.com/kumashii/PBL-individual/issues/13)
+- **プルリクエスト**: ブランチ `docs/what-i-did` から `dev` へ（本プルリクエスト）
+- **何をしたか**:
+  レポート提出用の開発記録 `docs/What_I_did.md` を新しく作り、これまでの PR #9、#11、#12 の内容を書き起こした。あわせて `docs/workflow-rules.md` に、今回のPBL限定の記録ルールを短く追記し、バージョンを 0.4 にした。
+- **追加したファイル**:
+  - `docs/What_I_did.md`
+- **変更したファイル**:
+  - `docs/workflow-rules.md`
+- **なぜ**:
+  レポートに「何を追加・変更したか」をまとめるため、プルリクエストごとの記録を1つのファイルに残す必要がある。Griff が忘れないよう、ルールにも短く書いておく。
+- **どう確かめたか**:
+  ドキュメントだけの変更である。これまでの節の内容は、各プルリクエストの説明・ファイル一覧・検証ログと突き合わせて確認した。コードは変更していない。
+- **つまずいたこと**:
+  （なし）
