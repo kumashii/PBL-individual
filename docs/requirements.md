@@ -204,7 +204,7 @@
 - フロントエンド: Next.js（TypeScript）
 - バックエンド: FastAPI（Python）
 - 実行環境: Docker / Docker Compose
-- データベース: PostgreSQL（仮。確定前のため、採用可否は未確定事項にも記載する）
+- データベース: PostgreSQL（2026-11-21 確定）
 - 課題として上記スタックの利用が指定されている
 
 ### C-003: コンテンツ・利用規約上の制約
