@@ -103,3 +103,38 @@ PostgreSQL は `source_type IN ('youtube', 'file')` を `= ANY (ARRAY[...])` と
 - YouTube 字幕取得、字幕ファイルの読み込み、学習画面、単語帳は未実装。仮の保存は `source_type=file` で、ファイルの実体は受け取らない。
 - 未定義のパス（例: `GET /api/missing`）は、FastAPI の既定の 404 `{"detail":"Not Found"}` のまま。`NOT_FOUND` の共通形式は、個別の取得 API を入れるときに合わせる。
 - この検証用 VM では iptables-legacy の FORWARD が DROP だった。ホストで `iptables-legacy -P FORWARD ACCEPT` にしたあと、コンテナ間通信は通った。通常の Docker ホストではこの操作は不要で、アプリケーションの不具合ではない。
+
+## 2026-11-21 バックエンドの自動テスト（issue #19、`feature/19-backend-pytest`）
+
+`dev` から切ったブランチで、pytest の導入と、`/api/health`・`/api/sources` の自動テストを確認した。
+
+### 確認内容
+
+- `docker compose up -d --build --wait` でイメージを作り直し、3サービスが healthy になる
+- `docker compose exec backend pytest` がすべて成功する
+- テスト用の DB（`subtitle_learning_test`）が無い状態から、自動で作られ、マイグレーションが当たる
+- テストのあと、テスト用の DB にも、開発用の DB にも、テストのデータが残らない
+
+### 結果
+
+成功。
+
+| 確認 | 結果 |
+|------|------|
+| 1回目の `docker compose exec backend pytest -v`（テスト用の DB が無い状態） | `14 passed, 1 warning`。テスト用の DB が作られ、`alembic_version` は `0001_sources` |
+| 1回目のあとのテスト用の DB | `sources` は 0 件（POST で保存した行もロールバックで消えている） |
+| 開発用の DB に 1 件入れてから 2 回目を実行 | `14 passed, 1 warning`。開発用の DB は実行前と同じ 1 件のまま。テスト用の DB は 0 件 |
+| 確認用に入れた 1 件 | 確認のあとで削除した |
+
+テストの内訳:
+
+| API | テスト |
+|-----|--------|
+| `GET /api/health` | DB につながるとき 200 と `{"status":"ok","db":"ok"}`。`check_connection` を例外にしたとき 503 と `{"status":"error","db":"error"}` |
+| `POST /api/sources` | 前後の空白を除いて 201 で保存。空文字・空白だけ・改行やタブだけは 400 `INVALID_REQUEST` で、保存されない。500 文字ちょうどは 201、501 文字は 400。空白を除いて 500 文字なら 201。`title` なしと、JSON として壊れた本文は 400 `INVALID_REQUEST` |
+| `GET /api/sources` | 0 件で `{"items":[]}`。`created_at` をずらした 3 件が新しい順。`created_at` が同じときは `id` の降順 |
+
+### 既知の問題
+
+- pytest の実行時に `StarletteDeprecationWarning: Using httpx with starlette.testclient is deprecated; install httpx2 instead.` が 1 件出る。テストは成功する。issue #19 が `httpx` を指定しているため、この PR では `httpx` のままにした。`httpx2` に替えるかは別途判断する。
+- この確認をした Mac では、別のプロジェクトのコンテナが 3000・8000・5432 番ポートを使っていた。`POSTGRES_PORT=55432 BACKEND_PORT=18000 FRONTEND_PORT=13000` を付けて起動した。ファイルは変えておらず、アプリの不具合ではない。

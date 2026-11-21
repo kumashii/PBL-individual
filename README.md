@@ -80,11 +80,25 @@ curl -fsS http://localhost:8000/api/sources
 docker compose exec backend alembic upgrade head
 ```
 
-`backend/requirements.txt` を変えたとき（Alembic の追加を含む）は、イメージを作り直してから起動します。
+`backend/requirements.txt` または `backend/requirements-dev.txt` を変えたとき（Alembic の追加を含む）は、イメージを作り直してから起動します。
 
 ```bash
 docker compose up --build
 ```
+
+## テスト
+
+バックエンドの自動テストは pytest で書いています。コンテナを起動した状態で、次を実行します。
+
+```bash
+docker compose exec backend pytest
+```
+
+- テストは、開発用の DB（`subtitle_learning`）ではなく、同じ PostgreSQL の中のテスト専用の DB（`subtitle_learning_test`）を使います。無ければ最初の実行時に作り、マイグレーションを当てます
+- 各テストは終わるとロールバックするので、テスト用の DB にもデータは残りません
+- テスト用の依存（pytest、httpx）は `backend/requirements-dev.txt` にあります。`docker compose up --build` で作るイメージに入ります
+
+仕組みの詳細は `docs/design.md` の「16. テスト設計」を参照してください。
 
 ## 停止
 
@@ -98,7 +112,7 @@ docker compose down
 
 `frontend/` と `backend/` はコンテナにマウントしているため、ソースの変更は再ビルドなしで反映されます。フロントエンドは Next.js の開発サーバ、バックエンドは Uvicorn の `--reload` です。
 
-`frontend/package.json` または `backend/requirements.txt` を変えたときは、イメージを作り直します。
+`frontend/package.json`、`backend/requirements.txt`、`backend/requirements-dev.txt` を変えたときは、イメージを作り直します。
 
 ```bash
 docker compose up --build
