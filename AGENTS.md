@@ -27,7 +27,7 @@
 
 - 最新の `dev` から `feature/*`、`fix/*`、`docs/*` ブランチを切り、プルリクエストは `dev` 向けに出す
 - 1つのプルリクエストは、原則として 1つの issue に対応させる
-- テストは `docs/workflow-rules.md` の「テストの方針」に従う。バックエンドの API を追加・変更するときは、正常な場合とエラーの場合のテストをそれぞれ最低1つ書く。プルリクエスト前に `docker compose exec backend pytest` をすべて通し、結果を PR の説明に書く。「テストの方針」は [PR #16](https://github.com/kumashii/PBL-individual/pull/16) で追加予定で、まだマージされていない場合がある
+- テストは `docs/workflow-rules.md` の「テストの方針」に従う。#3 以降、バックエンドの API を追加・変更するときは、正常な場合とエラーの場合のテストをそれぞれ最低1つ書く。自動テストがある場合は、プルリクエスト前に `docker compose exec backend pytest` をすべて通し、結果を PR の説明と `docs/What_I_did.md` に書く
 - 同じプルリクエストの中で `docs/What_I_did.md` に1節を追記する
 - 実装や起動手順が変わったら、同じ作業の中でドキュメントも更新する
 - コミットメッセージの形式は `docs/workflow-rules.md` の「コミットメッセージルール」に従う
