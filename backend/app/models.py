@@ -1,9 +1,20 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, Index, String, text
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
+from sqlalchemy import text as sql_text
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
 class Base(DeclarativeBase):
@@ -39,3 +50,48 @@ class Source(Base):
         DateTime(timezone=True),
         server_default=text("now()"),
     )
+
+    cues: Mapped[list["SubtitleCue"]] = relationship(
+        back_populates="source",
+        order_by="SubtitleCue.cue_index",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+
+class SubtitleCue(Base):
+    __tablename__ = "subtitle_cues"
+    __table_args__ = (
+        UniqueConstraint(
+            "source_id",
+            "cue_index",
+            name="uq_subtitle_cues_source_id_cue_index",
+        ),
+        CheckConstraint("end_ms >= start_ms", name="ck_subtitle_cues_end_after_start"),
+        Index("ix_subtitle_cues_source_id_start_ms", "source_id", "start_ms"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        primary_key=True,
+        server_default=sql_text("gen_random_uuid()"),
+    )
+    source_id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey(
+            "sources.id",
+            name="fk_subtitle_cues_source_id_sources",
+            ondelete="CASCADE",
+        ),
+    )
+    cue_index: Mapped[int] = mapped_column(Integer)
+    start_ms: Mapped[int] = mapped_column(Integer)
+    end_ms: Mapped[int] = mapped_column(Integer)
+    # 列名 text が sqlalchemy.text を隠すため、このクラスでは sql_text を使う。
+    text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=sql_text("now()"),
+    )
+
+    source: Mapped[Source] = relationship(back_populates="cues")

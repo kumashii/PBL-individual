@@ -22,7 +22,13 @@ def configure_logging(level_name: str) -> None:
     )
     handler = logging.StreamHandler()
     handler.setFormatter(formatter)
-    for name in ("main", "health", "sources"):
+    for name in (
+        "main",
+        "health",
+        "sources",
+        "subtitle_parser",
+        "youtube_transcript",
+    ):
         named = logging.getLogger(name)
         named.handlers.clear()
         named.setLevel(level)

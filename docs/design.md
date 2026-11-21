@@ -152,6 +152,8 @@ erDiagram
 - PRIMARY KEY (`id`)
 - INDEX (`source_id`, `start_ms`)
 
+マイグレーション（リビジョン `0002_subtitle_cues`）でこの表を作る。制約名は `fk_subtitle_cues_source_id_sources`、`uq_subtitle_cues_source_id_cue_index`、`ck_subtitle_cues_end_after_start`、インデックス名は `ix_subtitle_cues_source_id_start_ms` とする。本文が空になる行（タグだけの行など）は保存しない。
+
 #### vocabulary_items テーブル
 
 | カラム名 | 型 | NULL | デフォルト | 説明 |
@@ -259,21 +261,40 @@ Request:
   "video_id": "xxxxxxxxxxx"
 }
 
-Response:
+Response: HTTP 201
 {
   "id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
   "source_type": "youtube",
   "title": "Example Video Title",
   "youtube_video_id": "xxxxxxxxxxx",
+  "original_filename": null,
   "language": "en",
-  "cue_count": 128,
-  "created_at": "2026-11-21T13:00:00+09:00"
+  "created_at": "2026-11-21T13:00:00+09:00",
+  "cue_count": 128
 }
 ```
 
 - `url` と `video_id` はいずれか必須。両方ある場合は `video_id` を優先する
-- 字幕が取れない場合は `YOUTUBE_TRANSCRIPT_UNAVAILABLE`（後述）を返す
-- 入力が不正な場合は `INVALID_REQUEST`
+- `url` は次の形を受け付ける。`https://` は省略できる。`url` に 11 文字の動画 ID だけを入れてもよい
+  - `www.youtube.com/watch?v=ID`（`m.` `music.` も可。ほかのクエリがあってもよい）
+  - `youtu.be/ID`
+  - `www.youtube.com/shorts/ID`、`/embed/ID`、`/live/ID`、`/v/ID`、`www.youtube-nocookie.com/embed/ID`
+- 動画 ID は英数字と `-` `_` の 11 文字とする。`url` は最大 2048 文字、`video_id` は最大 64 文字
+- 字幕は、人が付けた英語字幕（`en`、次に `en-US` などの `en-*`）を優先し、無ければ自動生成の英語字幕を使う
+- タイトルは YouTube の oEmbed（`https://www.youtube.com/oembed`。無料・キー不要）で取る。取れないときは動画 ID をタイトルにする。タイトルが取れなくても取り込みは失敗にしない
+- 同じ動画を 2 回取り込んだときは、別のソースとして保存する（一意の制約はない）
+- 字幕の本文は、改行を空白に直し、タグを除き、`&amp;` などの文字参照を戻す。時刻は秒からミリ秒に直す
+- 入力が不正な場合は `INVALID_REQUEST`（400）。このとき YouTube には接続しない
+- 字幕が取れない場合は `YOUTUBE_TRANSCRIPT_UNAVAILABLE`（422）。`message` は原因ごとに変える
+
+| 原因 | message |
+|------|---------|
+| 動画が無い・非公開 | 動画が見つかりません。URL が正しいか、動画が公開されているか確認してください。 |
+| 字幕が無効 | この動画は字幕が無効になっています。字幕ファイルを読み込んでください。 |
+| 英語の字幕が無い | この動画には英語の字幕がありません。 |
+| 年齢制限・再生制限 | この動画は再生の制限があるため、字幕を取得できません。 |
+| YouTube に止められた | YouTube への接続が一時的に制限されています。時間をおいて試すか、字幕ファイルを読み込んでください。 |
+| 通信の失敗など、その他 | YouTube から字幕を取得できませんでした。時間をおいて試すか、字幕ファイルを読み込んでください。 |
 
 ### 3.3 字幕ファイルアップロードAPI
 
@@ -283,21 +304,30 @@ POST /api/sources/files
 - Content-Type: multipart/form-data
 - フィールド名: file
 
-Response:
+Response: HTTP 201
 {
   "id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
   "source_type": "file",
   "title": "movie.en.srt",
+  "youtube_video_id": null,
   "original_filename": "movie.en.srt",
   "language": "en",
-  "cue_count": 842,
-  "created_at": "2026-11-21T13:00:00+09:00"
+  "created_at": "2026-11-21T13:00:00+09:00",
+  "cue_count": 842
 }
 ```
 
-- 対応形式以外は `UNSUPPORTED_SUBTITLE_FORMAT`（400）
-- サイズ上限（2MB）を超える場合は `FILE_TOO_LARGE`（413）
-- 解析失敗は `INVALID_REQUEST`（400）
+- 形式は拡張子（大文字・小文字は区別しない）で決める。`.srt` / `.vtt` 以外は `UNSUPPORTED_SUBTITLE_FORMAT`（400）
+- サイズ上限は 2MB（2,097,152 バイト）。超える場合は `FILE_TOO_LARGE`（413）
+- `title` と `original_filename` には、パスの部分を除いたファイル名を入れる（500 文字まで）
+- 文字コードは UTF-8（BOM があってもよい）。UTF-8 として読めない場合は `INVALID_REQUEST`（400）
+- 解析失敗は `INVALID_REQUEST`（400）。次の場合を解析失敗とする
+  - 時刻の行が無い、または形が正しくない（SRT は `00:00:01,000`、VTT は `00:00:01.000` または `00:01.000`）
+  - 終了時刻が開始時刻より前
+  - `.vtt` の先頭が `WEBVTT` でない
+  - 字幕の行が 1 つも無い
+- 解析では、番号行（SRT）、キューの識別子・`NOTE`・`STYLE`・`REGION`・位置の指定（VTT）を読み飛ばす。本文のタグ（`<i>`、`<v Name>` など）と `{\an8}` のような位置指定を除き、改行は空白に直す
+- `file` フィールドが無い場合は `INVALID_REQUEST`（400）
 
 ### 3.4 ソース取得API
 
@@ -326,7 +356,9 @@ Response:
 }
 ```
 
+- `cues` は `cue_index` の順に並べる
 - 存在しない ID は `NOT_FOUND`（404）
+- ID が UUID の形でない場合は `INVALID_REQUEST`（400）
 
 ### 3.5 単語の意味取得API
 
@@ -485,7 +517,7 @@ Response:
 
 ### 3.10 仮のソース作成・一覧（疎通確認）
 
-画面から DB へ保存し、一覧を画面に戻すための仮 API である。字幕の取得やファイルの解析は行わない。YouTube 字幕（3.2）とファイルアップロード（3.3）は、この API とは別に後から実装する。
+画面から DB へ保存し、一覧を画面に戻すための仮 API である。字幕の取得やファイルの解析は行わない。YouTube 字幕（3.2）とファイルアップロード（3.3）は、この API とは別の API である。仮の API とそのテストは、当面そのまま残す。
 
 ```
 POST /api/sources
@@ -549,7 +581,7 @@ Response:
 | モジュール | 責務 |
 |------------|------|
 | `app.main` | FastAPI アプリケーションの初期化、CORS、ルータ登録 |
-| `app.api.sources` | ソースのエンドポイント。現時点は仮の作成と一覧。YouTube 字幕取得、ファイルアップロード、ソース取得は以降で追加する |
+| `app.api.sources` | ソースのエンドポイント。仮の作成と一覧、YouTube 字幕の取り込み、字幕ファイルの取り込み、ソースの取得 |
 | `app.api.dictionary` | 単語の意味取得エンドポイント |
 | `app.api.vocabulary` | 単語帳の作成・一覧・削除エンドポイント |
 | `app.api.pronunciation` | カタカナ読みエンドポイント（FR-010 実装時） |
@@ -561,8 +593,8 @@ Response:
 | `app.services.katakana` | CMUdict の読み込みと ARPAbet からカタカナへの変換（FR-010 実装時） |
 | `app.services.grammar` | 文法解説の生成（Groq 等）とキャッシュ参照（FR-011 実装時） |
 | `app.services.ai_usage` | 日次の使用回数の取得・加算と上限判定（FR-012 実装時） |
-| `app.models` | SQLAlchemy モデル。現時点は sources。subtitle_cues と vocabulary_items、および FR-011 / FR-012 の cache / usage はそれぞれの実装時に追加する |
-| `app.schemas` | リクエスト / レスポンスの Pydantic スキーマ。現時点は sources の仮作成と一覧 |
+| `app.models` | SQLAlchemy モデル。現時点は sources と subtitle_cues。vocabulary_items、および FR-011 / FR-012 の cache / usage はそれぞれの実装時に追加する |
+| `app.schemas` | リクエスト / レスポンスの Pydantic スキーマ。現時点は sources の仮作成・一覧・取り込み・取得 |
 | `app.database` | DB セッションと接続 |
 | `app.config` | 環境変数から設定を読み込む |
 
@@ -658,7 +690,7 @@ Response:
 | 学習画面 | `/study/[sourceId]` | FR-003, FR-004, FR-005（保存）。MVP 後は FR-010, FR-011, FR-012 |
 | 単語帳 | `/vocabulary` | FR-005（一覧・削除・出典へ戻る）。MVP 後は FR-010（カタカナ） |
 
-上表は目標の対応である。現時点の `/` は仮の表示名フォームと一覧だけを持ち、FR-001 と FR-002 は未実装である。
+上表は目標の対応である。FR-001 と FR-002 の API（3.2〜3.4）は実装済みである。現時点の `/` は仮の表示名フォームと一覧だけを持ち、URL 入力とファイル選択の画面は issue #24 で作る。
 
 ### 5.3 プレイヤーと字幕の同期
 
@@ -776,8 +808,8 @@ Response:
 ### 9.1 レスポンスタイム目標
 
 - ヘルスチェック、単語帳一覧、ソース取得（すでに保存済み）: 1秒以内
-- 字幕ファイルの解析（2MB 以下）: 数秒以内
-- YouTube 字幕取得: 外部ライブラリの応答に依存する。バックエンドはタイムアウトを設ける（目安: 30秒）
+- 字幕ファイルの解析（2MB 以下）: 数秒以内（2MB・約 2.4 万行の .srt で約 1.8 秒を確認）
+- YouTube 字幕取得: 外部ライブラリの応答に依存する。バックエンドはタイムアウトを設ける（YouTube への 1 回の通信ごとに 30 秒。タイトルを取る oEmbed は 5 秒）
 - 辞書API: 外部APIの応答に依存する。バックエンドはタイムアウトを設ける（目安: 5秒）
 - カタカナ読み: ローカル変換のため、1秒以内を目標とする
 - 文法解説（キャッシュヒット）: 1秒以内
@@ -806,8 +838,8 @@ Response:
 | ORM | SQLAlchemy 2.1 | 接続ドライバは psycopg 3.3。マイグレーションは Alembic 1.20（1.20.1）。最初のリビジョンで `sources` を作る |
 | データベース | PostgreSQL 16 | Compose で起動。イメージは `postgres:16` |
 | テスト | pytest 9.2、httpx 0.28 | 開発用の依存として `requirements-dev.txt` に置く。API は FastAPI の TestClient で呼ぶ（16 章） |
-| 字幕取得 | youtube-transcript-api（候補） | 非公式。差し替え可能なサービス層に閉じる |
-| 字幕解析 | 自前パーサ、または軽量ライブラリ | `.srt` / `.vtt` |
+| 字幕取得 | youtube-transcript-api 1.2.5 | 非公式。差し替え可能なサービス層（`app.services.youtube_transcript`）に閉じる。通信は requests 2.34。タイトルは oEmbed（標準ライブラリの urllib） |
+| 字幕解析 | 自前パーサ（`app.services.subtitle_parser`） | `.srt` / `.vtt`。アップロードの受け取りに python-multipart 0.0.34 |
 | 辞書参照 | Free Dictionary API（候補） | バックエンドから呼び出す |
 | カタカナ読み | CMU Pronouncing Dictionary | 無料。ARPAbet からカタカナへ変換する。FR-010 実装時 |
 | 文法解説 | Groq API（第一候補） | 無料枠。モデル例: `gpt-oss-120b`。日次上限の目安は 1,000 リクエスト。FR-011 実装時 |
@@ -908,6 +940,8 @@ PBL-individual/
     ├── alembic/
     │   ├── env.py
     │   └── versions/
+    │       ├── 0001_sources_create_sources_table.py
+    │       └── 0002_subtitle_cues_create_subtitle_cues_table.py
     ├── app/
     │   ├── __init__.py
     │   ├── main.py
@@ -932,13 +966,19 @@ PBL-individual/
     │       └── ai_usage.py
     └── tests/
         ├── conftest.py
+        ├── fixtures/
+        │   ├── sample.srt
+        │   └── sample.vtt
         ├── test_health.py
-        └── test_sources.py
+        ├── test_sources.py
+        ├── test_source_import.py
+        ├── test_subtitle_parser.py
+        └── test_youtube_transcript.py
 ```
 
 バックエンドのテストは `backend/tests/` に置く。backend コンテナには `./backend` だけをマウントするため、リポジトリ直下に置くと `docker compose exec backend pytest` から見えない。フロントエンドのテストを入れる場合は `frontend/` の中に置く（入れるかは `docs/workflow-rules.md` の「テストの方針」に従う）。
 
-実装の進みに合わせてファイル分割を変えてよいが、`docs/` と3コンテナ構成は維持する。`pronunciation.py` / `explanations.py` / `ai_usage.py` および対応するサービスは、FR-010〜FR-012 の実装時に追加する。`alembic/` は `sources` のマイグレーションを含む。それ以降の表は、対応する機能の実装時にリビジョンを追加する。
+実装の進みに合わせてファイル分割を変えてよいが、`docs/` と3コンテナ構成は維持する。`pronunciation.py` / `explanations.py` / `ai_usage.py` および対応するサービスは、FR-010〜FR-012 の実装時に追加する。`alembic/` は `sources` と `subtitle_cues` のマイグレーションを含む。それ以降の表は、対応する機能の実装時にリビジョンを追加する。
 
 ---
 
@@ -1087,7 +1127,7 @@ volumes:
 3. バックエンドが `sources` に 1 行保存する
 4. フロントエンドが `GET /api/sources` で一覧を再取得し、画面に表示する
 
-YouTube 字幕の取得（14.1）とファイル読み込み（14.2）は、この仮の作成とは別の API で後から実装する。
+YouTube 字幕の取得（14.1）とファイル読み込み（14.2）は、この仮の作成とは別の API である。
 
 ---
 
@@ -1133,6 +1173,12 @@ backend コンテナの中で実行する。DB コンテナが起動している
 - API が使うセッションは、`app.dependency_overrides[get_session]` でテスト用のセッションに差し替える
 - 1 つのトランザクションの中では、PostgreSQL の `now()` は同じ時刻を返す。並び順を確かめるテストでは、`created_at` を明示した行を直接入れる
 
+### 16.4 外部サービスの差し替え
+
+- テストでは YouTube にも oEmbed にも接続しない。API のテストでは `app.services.youtube_transcript` の `fetch_english_transcript` と `fetch_video_title` を差し替える
+- サービスの単体テストでは、`YouTubeTranscriptApi` と `urllib.request.urlopen` を差し替えて、エラーの対応とタイトルの読み取りを確かめる
+- 字幕ファイルのサンプルは `backend/tests/fixtures/` に置く
+
 ---
 
 ## 変更履歴
@@ -1147,3 +1193,4 @@ backend コンテナの中で実行する。DB コンテナが起動している
 | 0.6 | 2026-11-21 | Griff | DB ヘルスチェックに start_period を追加。フロントエンドはバックエンドのヘルスチェック成功後に起動する。ディレクトリ構成に verification-log を追加 |
 | 0.7 | 2026-11-21 | Griff | Alembic を採用し、`sources` の初回マイグレーションと仮の `POST /api/sources`・`GET /api/sources` を追加。起動時のマイグレーション適用を追記 |
 | 0.8 | 2026-11-21 | Griff | pytest と httpx を `requirements-dev.txt` で追加。テストを `backend/tests/` に置き、ディレクトリ構成を直した。テスト用 DB とロールバックの仕組み（16 章）を追記 |
+| 0.9 | 2026-11-21 | Griff | `subtitle_cues` のマイグレーション（0002）、`POST /api/sources/youtube`・`POST /api/sources/files`・`GET /api/sources/{source_id}` の詳細（URL の形、字幕の優先順、タイトル、エラーの message、解析の規則）を追記。技術スタックの版、タイムアウト、テストでの外部サービスの差し替え（16.4）を追記 |

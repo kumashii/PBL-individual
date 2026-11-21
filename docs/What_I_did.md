@@ -180,7 +180,7 @@
 
 - **日付**: 2026-11-21
 - **issue**: [#21](https://github.com/kumashii/PBL-individual/issues/21)
-- **プルリクエスト**: [#22](https://github.com/kumashii/PBL-individual/pull/22)
+- **プルリクエスト**: [#22](https://github.com/kumashii/PBL-individual/pull/22)（マージ済み、2026-11-21）
 - **何をしたか**:
   `docs/workflow-rules.md` の「テストの方針」から、「`/api/health` と `/api/sources` の自動テストがまだない」という古い記述を消し、PR #20 で追加済みと書き直した。あわせて「テストの置き場所と DB の扱い」を足し、テストは `backend/tests/` に置くこと、テスト用の道具は `backend/requirements-dev.txt` に書くこと、テスト専用 DB とロールバックでデータを残さないことを書いた。バージョンを 0.6 から 0.7 にした。このファイルでは、PR #20 の節をマージ済みに直した。
 - **追加したファイル**:
@@ -192,3 +192,26 @@
   PR #20 で自動テストが入り、ルールの記述が実態と合わなくなったため。次に実装する人が、テストをどこにどう書けばよいか迷わないようにするため。
 - **どう確かめたか**:
   ドキュメントだけの変更である。コードは変更していないため、自動テストは実行していない。
+
+---
+
+## 字幕の取り込み API を作る（PR #25）
+
+- **日付**: 2026-11-21
+- **issue**: [#23](https://github.com/kumashii/PBL-individual/issues/23)（親 issue [#3](https://github.com/kumashii/PBL-individual/issues/3)）
+- **プルリクエスト**: [#25](https://github.com/kumashii/PBL-individual/pull/25)
+- **何をしたか**:
+  英語字幕を取り込んで DB に保存する API を作った（FR-001 / FR-002 のバックエンド）。マイグレーションで `subtitle_cues` 表を追加した。`POST /api/sources/youtube` は、YouTube の URL か動画 ID から英語字幕を取って保存する。人が付けた字幕を優先し、無ければ自動生成の字幕を使う。タイトルは oEmbed で取り、取れないときは動画 ID にする。`POST /api/sources/files` は、`.srt` / `.vtt`（UTF-8、2MB まで）を自前のパーサで解析して保存する。`GET /api/sources/{source_id}` は、ソースと字幕を返す。失敗したときは、設計書 7 章の形式で、原因ごとに日本語のメッセージを返す。自動テストは 72 件増えて 86 件になった。画面は issue #24 で作る。このファイルでは、PR #22 の節をマージ済みに直した。
+- **追加したファイル**:
+  - `backend/alembic/versions/0002_subtitle_cues_create_subtitle_cues_table.py`
+  - `backend/app/services/__init__.py`、`backend/app/services/subtitle_parser.py`、`backend/app/services/youtube_transcript.py`
+  - `backend/tests/test_source_import.py`、`backend/tests/test_subtitle_parser.py`、`backend/tests/test_youtube_transcript.py`、`backend/tests/fixtures/sample.srt`、`backend/tests/fixtures/sample.vtt`
+- **変更したファイル**:
+  - `backend/app/api/sources.py`、`backend/app/models.py`、`backend/app/schemas.py`、`backend/app/main.py`、`backend/requirements.txt`
+  - `docs/design.md`、`docs/verification-log.md`、`docs/What_I_did.md`、`README.md`
+- **なぜ**:
+  学習の素材になる英語字幕を、YouTube と手元のファイルの 2 つの経路で取り込めるようにするため（issue #23）。YouTube の字幕取得は非公式のライブラリなので、止まってもファイルで学習を続けられるようにした。
+- **どう確かめたか**:
+  `docker compose exec backend pytest` で `86 passed, 1 warning` を確認した。テストでは YouTube に接続せず、差し替えている。わざとバグを入れて、テストが失敗することも確かめた。手でも、本物の YouTube 2 本、サンプルの `.srt` / `.vtt`、2MB 弱のファイル、各種のエラー、マイグレーションの戻しとやり直しを確認した。詳細は [`docs/verification-log.md`](./verification-log.md) の「字幕の取り込み API（issue #23）」を参照。
+- **つまずいたこと**:
+  `subtitle_cues` には `text` という列がある。そのため、モデルのクラスの中で SQLAlchemy の `text()` 関数が列の名前に隠れてしまう。このクラスでは別名の `sql_text` を使った。また、YouTube の字幕の本文には改行や `&amp;` が入るので、ファイルのパーサと同じ方法で整えるようにした。
