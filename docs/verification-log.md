@@ -55,3 +55,51 @@
 
 - マイグレーションと学習機能は、前回と同じく未実装。
 - 検証用 VM の iptables-legacy 設定は、前回の確認時に FORWARD を ACCEPT にしてあり、今回もその状態でコンテナ間通信が通った。
+
+## 2026-11-21 細い道（issue #2、`feature/alembic-sources-thin-path`）
+
+`dev` から切ったブランチで、Alembic、`sources`、仮の作成・一覧、トップページのフォームを確認した。
+
+### 確認内容
+
+- `docker compose up --build -d` で frontend、backend、db が起動する。backend の起動ログに `alembic upgrade head`（`Running upgrade -> 0001_sources`）が出る
+- `GET /api/health` が DB 接続時は HTTP 200、DB 停止時は HTTP 503
+- `POST /api/sources` と `GET /api/sources`
+- トップページのフォームから表示名を保存し、一覧の先頭に出ること。同じ行が DB にあること
+- `docker compose down -v` のあと `docker compose up -d --wait` で、マイグレーションが同じ `sources` を作り直すこと
+- CORS のプリフライトが `http://localhost:3000` を許可すること
+
+### 結果
+
+成功。
+
+| 確認 | 結果 |
+|------|------|
+| 起動順 | db が healthy → backend が `alembic upgrade head` のあと healthy → frontend が起動 |
+| `GET /api/health`（db 起動中） | HTTP 200、`{"status":"ok","db":"ok"}` |
+| `GET /api/sources`（0件） | HTTP 200、`{"items":[]}` |
+| `POST /api/sources` `{"title":"  仮のタイトル  "}` | HTTP 201。`title` は前後の空白を除いた `仮のタイトル`。`source_type` は `file`、`language` は `en`、`youtube_video_id` と `original_filename` は null。`created_at` は `2026-11-21T10:16:59.692305Z` |
+| 続けて `二件目` を POST したあとの `GET /api/sources` | 新しい順。先頭が `二件目` |
+| `{"title":"   "}` | HTTP 400、`INVALID_REQUEST`、`表示名を入力してください。` |
+| `title` なし | HTTP 400、`INVALID_REQUEST`、`入力内容を確認してください。` |
+| 501 文字の `title` | HTTP 400、`INVALID_REQUEST`、`表示名は500文字以内にしてください。` |
+| `OPTIONS /api/sources`（Origin `http://localhost:3000`、method POST） | `access-control-allow-origin: http://localhost:3000`、`access-control-allow-methods: GET, POST, DELETE, OPTIONS` |
+| 別オリジン `http://evil.example` の GET | `access-control-allow-origin` は付かない |
+| `sources` の列 | `id` uuid NOT NULL `gen_random_uuid()`、`source_type` varchar(20) NOT NULL、`title` varchar(500) NULL、`youtube_video_id` varchar(32) NULL、`original_filename` varchar(500) NULL、`language` varchar(16) NOT NULL `'en'`、`created_at` timestamptz NOT NULL `now()` |
+| 制約 | 主キー `id`。`source_type` は `youtube` / `file`。`youtube` のとき `youtube_video_id` は NOT NULL。`other` と、動画IDなしの `youtube` は INSERT が拒否された |
+| インデックス | `sources_pkey`、`ix_sources_youtube_video_id`、`ix_sources_created_at` |
+| `alembic current` と手動の `alembic upgrade head` | `0001_sources (head)`。2回目の upgrade は何もしない |
+| http://localhost:3000 | HTTP 200。表示名のフォームと、DB にある `cors確認` / `二件目` / `仮のタイトル` が一覧に出る |
+| 画面で `画面からの保存` を送信 | 入力が空になり、一覧の先頭に `画面からの保存` が出た。DB の最新行も同じ title、`source_type=file`、`language=en` |
+| `docker compose down -v` のあと `docker compose up -d --wait` | 起動ログが再び `Running upgrade -> 0001_sources`。`\d sources`、制約、インデックスは作り直し前と diff なし。`alembic_version` は `0001_sources`。行数は 0。`GET /api/sources` は `{"items":[]}`。`GET /api/health` は HTTP 200 |
+| 作り直し後の `POST /api/sources` `{"title":"再作成後"}` | HTTP 201 |
+| 作り直し後に `docker compose stop db` | `GET /api/health` は HTTP 503、`{"status":"error","db":"error"}`。frontend は HTTP 200 |
+| `docker compose start db` のあと | `GET /api/health` は HTTP 200、`{"status":"ok","db":"ok"}` に戻る |
+
+PostgreSQL は `source_type IN ('youtube', 'file')` を `= ANY (ARRAY[...])` として保存する。意味は同じである。
+
+### 既知の問題
+
+- YouTube 字幕取得、字幕ファイルの読み込み、学習画面、単語帳は未実装。仮の保存は `source_type=file` で、ファイルの実体は受け取らない。
+- 未定義のパス（例: `GET /api/missing`）は、FastAPI の既定の 404 `{"detail":"Not Found"}` のまま。`NOT_FOUND` の共通形式は、個別の取得 API を入れるときに合わせる。
+- この検証用 VM では iptables-legacy の FORWARD が DROP だった。ホストで `iptables-legacy -P FORWARD ACCEPT` にしたあと、コンテナ間通信は通った。通常の Docker ホストではこの操作は不要で、アプリケーションの不具合ではない。
