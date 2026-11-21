@@ -136,7 +136,7 @@
 
 - **日付**: 2026-11-21
 - **issue**: [#17](https://github.com/kumashii/PBL-individual/issues/17)
-- **プルリクエスト**: [#18](https://github.com/kumashii/PBL-individual/pull/18)
+- **プルリクエスト**: [#18](https://github.com/kumashii/PBL-individual/pull/18)（マージ済み、2026-11-21）
 - **何をしたか**:
   ルートに `AGENTS.md` と `CLAUDE.md` を追加した。どの AI でも、最初に読むファイルと必ず守ることがそろう入り口にした。Colette のレビューを受けて、テストの書き方を「#3 以降」「自動テストがある場合」に合わせ、結果を PR の説明と `docs/What_I_did.md` の両方に書くとした。あわせて `docs/workflow-rules.md` のプルリクエスト説明の項目を、流れの手順3とチェックリスト14に揃え、ルートの `AGENTS.md` / `CLAUDE.md` を主要ドキュメントに足し、バージョンを 0.5 から 0.6 にした。このファイルでは、PR #16 の節をマージ済みに直した。
 - **追加したファイル**:
@@ -151,3 +151,25 @@
   ドキュメントだけの変更である。コードは変更していない。このプルリクエストでは自動テストを実行していない（いまのリポジトリに `pytest` はまだ入っていない）。
 - **つまずいたこと**:
   （なし）
+
+---
+
+## pytest を導入し、API の自動テストを追加する（PR #20）
+
+- **日付**: 2026-11-21
+- **issue**: [#19](https://github.com/kumashii/PBL-individual/issues/19)
+- **プルリクエスト**: [#20](https://github.com/kumashii/PBL-individual/pull/20)
+- **何をしたか**:
+  バックエンドに pytest を入れ、#2 で作った `GET /api/health`、`POST /api/sources`、`GET /api/sources` の自動テストを 14 件書いた。`docker compose exec backend pytest` で実行できる。開発用の DB を汚さないよう、同じ PostgreSQL の中にテスト専用の DB（`subtitle_learning_test`）を自動で作り、マイグレーションを当てて使う。各テストは終わるとロールバックするので、テスト用の DB にもデータは残らない。テスト用の依存は `requirements-dev.txt` に分け、開発用のイメージに入れた。issue の項目に加えて、設計書にある「`created_at` が同じときは `id` の降順」と「JSON として壊れた本文も `INVALID_REQUEST`」もテストした。このファイルでは、PR #18 の節をマージ済みに直した。
+- **追加したファイル**:
+  - `backend/requirements-dev.txt`、`backend/pytest.ini`
+  - `backend/tests/__init__.py`、`backend/tests/conftest.py`、`backend/tests/test_health.py`、`backend/tests/test_sources.py`
+- **変更したファイル**:
+  - `backend/Dockerfile`
+  - `docs/design.md`、`docs/verification-log.md`、`docs/What_I_did.md`、`README.md`
+- **なぜ**:
+  `docs/workflow-rules.md` の「テストの方針」で、#3 以降は API ごとに自動テストを書くことになった。その土台と、まだテストのなかった #2 の API のテストが必要だった（issue #19）。
+- **どう確かめたか**:
+  `docker compose exec backend pytest` を実行し、`14 passed, 1 warning` を確認した。テストのあと、開発用の DB とテスト用の DB にデータが残っていないことも確認した。詳細は [`docs/verification-log.md`](./verification-log.md) の「バックエンドの自動テスト（issue #19）」を参照。
+- **つまずいたこと**:
+  テストを 1 つのトランザクションに包むと、PostgreSQL の `now()` がどの行でも同じ時刻になる。そのため、API で続けて保存するだけでは「新しい順」を確かめられなかった。並び順のテストでは、`created_at` をずらした行を直接入れるようにした。また、設計書のディレクトリ構成ではテストをリポジトリ直下の `tests/` に置く案だったが、backend コンテナからは見えないため、`backend/tests/` に置き、設計書を直した。

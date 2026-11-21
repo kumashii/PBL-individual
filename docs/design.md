@@ -805,6 +805,7 @@ Response:
 | ASGI サーバ | Uvicorn 0.54 | 開発時は `--reload` |
 | ORM | SQLAlchemy 2.1 | 接続ドライバは psycopg 3.3。マイグレーションは Alembic 1.20（1.20.1）。最初のリビジョンで `sources` を作る |
 | データベース | PostgreSQL 16 | Compose で起動。イメージは `postgres:16` |
+| テスト | pytest 9.2、httpx 0.28 | 開発用の依存として `requirements-dev.txt` に置く。API は FastAPI の TestClient で呼ぶ（16 章） |
 | 字幕取得 | youtube-transcript-api（候補） | 非公式。差し替え可能なサービス層に閉じる |
 | 字幕解析 | 自前パーサ、または軽量ライブラリ | `.srt` / `.vtt` |
 | 辞書参照 | Free Dictionary API（候補） | バックエンドから呼び出す |
@@ -854,7 +855,9 @@ Response:
 ### 11.2 設定ファイル
 
 - `docker-compose.yml`: 3サービスの定義、ポート、ボリューム、環境変数
-- `frontend/Dockerfile`, `backend/Dockerfile`: 各サービスのイメージ
+- `frontend/Dockerfile`, `backend/Dockerfile`: 各サービスのイメージ。`backend/Dockerfile` は開発用のイメージとして `requirements-dev.txt`（本番用の `requirements.txt` とテスト用の依存）を入れる
+- `backend/requirements.txt`: アプリの実行に必要な依存。`backend/requirements-dev.txt`: それに加えてテスト用の依存（pytest、httpx）
+- `backend/pytest.ini`: pytest の設定（`tests/` を対象にする）
 - `.env.example`: 上記変数のひな形
 - `.env`: ローカルの実値（コミットしない）
 
@@ -895,42 +898,47 @@ PBL-individual/
 │       │   └── WordPopup.tsx
 │       └── lib/
 │           └── api.ts
-├── backend/
-│   ├── Dockerfile
-│   ├── docker-entrypoint.sh
-│   ├── requirements.txt
-│   ├── alembic.ini
-│   ├── alembic/
-│   │   ├── env.py
-│   │   └── versions/
-│   └── app/
-│       ├── __init__.py
-│       ├── main.py
-│       ├── config.py
-│       ├── database.py
-│       ├── models.py
-│       ├── schemas.py
-│       ├── api/
-│       │   ├── health.py
-│       │   ├── sources.py
-│       │   ├── dictionary.py
-│       │   ├── vocabulary.py
-│       │   ├── pronunciation.py
-│       │   ├── explanations.py
-│       │   └── ai_usage.py
-│       └── services/
-│           ├── youtube_transcript.py
-│           ├── subtitle_parser.py
-│           ├── dictionary.py
-│           ├── katakana.py
-│           ├── grammar.py
-│           └── ai_usage.py
-└── tests/
-    ├── backend/
-    └── frontend/
+└── backend/
+    ├── Dockerfile
+    ├── docker-entrypoint.sh
+    ├── requirements.txt
+    ├── requirements-dev.txt
+    ├── pytest.ini
+    ├── alembic.ini
+    ├── alembic/
+    │   ├── env.py
+    │   └── versions/
+    ├── app/
+    │   ├── __init__.py
+    │   ├── main.py
+    │   ├── config.py
+    │   ├── database.py
+    │   ├── models.py
+    │   ├── schemas.py
+    │   ├── api/
+    │   │   ├── health.py
+    │   │   ├── sources.py
+    │   │   ├── dictionary.py
+    │   │   ├── vocabulary.py
+    │   │   ├── pronunciation.py
+    │   │   ├── explanations.py
+    │   │   └── ai_usage.py
+    │   └── services/
+    │       ├── youtube_transcript.py
+    │       ├── subtitle_parser.py
+    │       ├── dictionary.py
+    │       ├── katakana.py
+    │       ├── grammar.py
+    │       └── ai_usage.py
+    └── tests/
+        ├── conftest.py
+        ├── test_health.py
+        └── test_sources.py
 ```
 
-実装の進みに合わせてテスト配置やファイル分割を変えてよいが、`docs/` と3コンテナ構成は維持する。`pronunciation.py` / `explanations.py` / `ai_usage.py` および対応するサービスは、FR-010〜FR-012 の実装時に追加する。`alembic/` は `sources` のマイグレーションを含む。それ以降の表は、対応する機能の実装時にリビジョンを追加する。
+バックエンドのテストは `backend/tests/` に置く。backend コンテナには `./backend` だけをマウントするため、リポジトリ直下に置くと `docker compose exec backend pytest` から見えない。フロントエンドのテストを入れる場合は `frontend/` の中に置く（入れるかは `docs/workflow-rules.md` の「テストの方針」に従う）。
+
+実装の進みに合わせてファイル分割を変えてよいが、`docs/` と3コンテナ構成は維持する。`pronunciation.py` / `explanations.py` / `ai_usage.py` および対応するサービスは、FR-010〜FR-012 の実装時に追加する。`alembic/` は `sources` のマイグレーションを含む。それ以降の表は、対応する機能の実装時にリビジョンを追加する。
 
 ---
 
@@ -1099,6 +1107,34 @@ PostgreSQL の採用は 2026-11-21 に確定した。画面の見た目は Duoli
 
 ---
 
+## 16. テスト設計
+
+方針（いつ、何を書くか）は `docs/workflow-rules.md` の「テストの方針」を正とする。本章は、バックエンドの自動テストの仕組みを書く。
+
+### 16.1 実行方法
+
+```bash
+docker compose exec backend pytest
+```
+
+backend コンテナの中で実行する。DB コンテナが起動している必要がある。
+
+### 16.2 テスト用のデータベース
+
+- 開発用の DB を汚さないよう、同じ PostgreSQL の中に、テスト専用の DB を使う。名前は `DATABASE_URL` の DB 名の末尾に `_test` を付けたもの（既定では `subtitle_learning_test`）。新しい環境変数は増やさない
+- テスト用の DB が無ければ、テストの開始時に作る。そのあと Alembic の `upgrade head` を当て、本番と同じマイグレーションで表を作る
+- `app.database` は import した時点で接続を作り、`GET /api/health` もこの接続を使う。そのため `tests/conftest.py` は、アプリを import する前に `DATABASE_URL` をテスト用の DB に書き換える
+- テスト用の DB は `postgres_data` ボリュームの中にある。`docker compose down -v` で消えても、次のテストの実行時に作り直される
+
+### 16.3 テストごとの後片付け
+
+- 各テストは 1 つのトランザクションの中で動き、終わったらロールバックする。テストで保存した行は、テスト用の DB にも残らない
+- API の中の `session.commit()` は、SQLAlchemy の `join_transaction_mode="create_savepoint"` によってセーブポイントの確定になる。外側のトランザクションは確定しない
+- API が使うセッションは、`app.dependency_overrides[get_session]` でテスト用のセッションに差し替える
+- 1 つのトランザクションの中では、PostgreSQL の `now()` は同じ時刻を返す。並び順を確かめるテストでは、`created_at` を明示した行を直接入れる
+
+---
+
 ## 変更履歴
 
 | バージョン | 日付 | 変更者 | 変更内容 |
@@ -1110,3 +1146,4 @@ PostgreSQL の採用は 2026-11-21 に確定した。画面の見た目は Duoli
 | 0.5 | 2026-11-21 | Griff | ヘルスチェックに DB 接続結果を追加。技術スタックの版を確定。Compose のダミー値フォールバックと `frontend_node_modules` を追記 |
 | 0.6 | 2026-11-21 | Griff | DB ヘルスチェックに start_period を追加。フロントエンドはバックエンドのヘルスチェック成功後に起動する。ディレクトリ構成に verification-log を追加 |
 | 0.7 | 2026-11-21 | Griff | Alembic を採用し、`sources` の初回マイグレーションと仮の `POST /api/sources`・`GET /api/sources` を追加。起動時のマイグレーション適用を追記 |
+| 0.8 | 2026-11-21 | Griff | pytest と httpx を `requirements-dev.txt` で追加。テストを `backend/tests/` に置き、ディレクトリ構成を直した。テスト用 DB とロールバックの仕組み（16 章）を追記 |
