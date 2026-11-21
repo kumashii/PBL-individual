@@ -6,33 +6,19 @@
 
 本システムは、Next.js（TypeScript）のフロントエンド、FastAPI（Python）のバックエンド、PostgreSQL のデータベースを、Docker Compose で結合する Web アプリケーションである。
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│  ブラウザ                                                    │
-│  - 学習画面（埋め込みプレイヤー + 字幕一覧 + 単語ポップアップ）│
-│  - 単語帳                                                    │
-└───────────────┬─────────────────────────────┬───────────────┘
-                │ HTTP                        │ YouTube
-                │                             │ 埋め込み再生
-                ▼                             ▼
-┌───────────────────────────┐     ┌─────────────────────────┐
-│  Frontend Container       │     │  YouTube (外部)         │
-│  Next.js :3000            │     │  公式埋め込みプレイヤー │
-└─────────────┬─────────────┘     └─────────────────────────┘
-              │ /api はバックエンドへ転送または直接呼び出し
-              ▼
-┌───────────────────────────┐     ┌─────────────────────────┐
-│  Backend Container        │────▶│  外部API（候補）         │
-│  FastAPI :8000            │     │  - 字幕取得ライブラリ    │
-│  - 字幕取得・解析          │     │  - 英英辞書API           │
-│  - 単語帳 API              │     └─────────────────────────┘
-└─────────────┬─────────────┘
-              │ SQL
-              ▼
-┌───────────────────────────┐
-│  Postgres Container       │
-│  :5432                   │
-└───────────────────────────┘
+```mermaid
+flowchart TB
+    B["ブラウザ<br/>学習画面（埋め込みプレイヤー・字幕一覧・単語ポップアップ）<br/>単語帳"]
+    F["Frontend コンテナ<br/>Next.js :3000"]
+    Y["YouTube（外部）<br/>公式埋め込みプレイヤー"]
+    BE["Backend コンテナ<br/>FastAPI :8000<br/>字幕取得・解析 / 単語帳 API"]
+    X["外部 API（候補）<br/>字幕取得ライブラリ / 英英辞書 API"]
+    DB[("Postgres コンテナ<br/>PostgreSQL :5432")]
+    B -->|HTTP| F
+    B -->|埋め込み再生| Y
+    F -->|/api 経由で呼び出し| BE
+    BE --> X
+    BE -->|SQL| DB
 ```
 
 フロントエンドは画面表示とプレイヤー制御を担当し、字幕取得・ファイル解析・辞書参照・単語帳の永続化はバックエンドが担当する。
@@ -57,33 +43,39 @@
 
 ### 2.1 ER図
 
-```
-┌─────────────────────┐       ┌──────────────────────────┐
-│ sources             │       │ subtitle_cues            │
-├─────────────────────┤       ├──────────────────────────┤
-│ id (PK)             │──┐    │ id (PK)                  │
-│ source_type         │  │    │ source_id (FK)           │
-│ title               │  └───▶│ cue_index                │
-│ youtube_video_id    │       │ start_ms                 │
-│ original_filename   │       │ end_ms                   │
-│ language            │       │ text                     │
-│ created_at          │       │ created_at               │
-└─────────────────────┘       └──────────────────────────┘
-          ▲                              ▲
-          │                              │
-          └──────────────┐               │
-┌─────────────────────┐  │               │
-│ vocabulary_items    │  │               │
-├─────────────────────┤  │               │
-│ id (PK)             │  │               │
-│ word                │  │               │
-│ definition          │  │               │
-│ pronunciation       │  │               │
-│ source_sentence     │  │               │
-│ source_id (FK)      │──┘               │
-│ cue_id (FK)         │──────────────────┘
-│ created_at          │
-└─────────────────────┘
+```mermaid
+erDiagram
+    sources ||--o{ subtitle_cues : "字幕の行を持つ"
+    sources |o--o{ vocabulary_items : "出典の動画"
+    subtitle_cues |o--o{ vocabulary_items : "出典のセリフ"
+    sources {
+        UUID id PK
+        VARCHAR source_type
+        VARCHAR title
+        VARCHAR youtube_video_id
+        VARCHAR original_filename
+        VARCHAR language
+        TIMESTAMPTZ created_at
+    }
+    subtitle_cues {
+        UUID id PK
+        UUID source_id FK
+        INTEGER cue_index
+        INTEGER start_ms
+        INTEGER end_ms
+        TEXT text
+        TIMESTAMPTZ created_at
+    }
+    vocabulary_items {
+        UUID id PK
+        VARCHAR word
+        TEXT definition
+        VARCHAR pronunciation
+        TEXT source_sentence
+        UUID source_id FK
+        UUID cue_id FK
+        TIMESTAMPTZ created_at
+    }
 ```
 
 - `sources`: 学習対象（YouTube 動画、またはアップロードした字幕ファイル）
@@ -717,37 +709,20 @@ PBL-individual/
 
 ### 13.1 開発環境（ローカル）
 
+```mermaid
+flowchart TB
+    subgraph Host["ホストマシン"]
+        subgraph Compose["Docker Compose"]
+            FE["frontend<br/>Next.js :3000"]
+            BE["backend<br/>FastAPI :8000"]
+            DB[("db<br/>PostgreSQL :5432")]
+            BE --> DB
+        end
+    end
 ```
-┌─────────────────────────────────────────────┐
-│  Host Machine                               │
-│                                             │
-│  ┌───────────────────────────────────────┐  │
-│  │  Docker Compose                       │  │
-│  │                                       │  │
-│  │  ┌────────────┐  ┌────────────┐       │  │
-│  │  │ frontend   │  │ backend    │       │  │
-│  │  │ Next.js    │  │ FastAPI    │       │  │
-│  │  │ :3000      │  │ :8000      │       │  │
-│  │  └────────────┘  └─────┬──────┘       │  │
-│  │                        │              │  │
-│  │                  ┌─────▼──────┐       │  │
-│  │                  │ db         │       │  │
-│  │                  │ PostgreSQL │       │  │
-│  │                  │ :5432      │       │  │
-│  │                  └────────────┘       │  │
-│  │                                       │  │
-│  │  Volume Mounts:                       │  │
-│  │  - ./frontend:/app（フロントのソース）   │  │
-│  │  - ./backend:/app（バックのソース）     │  │
-│  │  - postgres_data（DB 永続化）          │  │
-│  └───────────────────────────────────────┘  │
-│                                             │
-│  Ports Exposed:                             │
-│  - 3000:3000（Next.js）                     │
-│  - 8000:8000（FastAPI）                     │
-│  - 5432:5432（PostgreSQL）                  │
-└─────────────────────────────────────────────┘
-```
+
+- ボリューム: `./frontend:/app`（フロントのソース）、`./backend:/app`（バックのソース）、`postgres_data`（DB の永続化）
+- 公開ポート: `3000:3000`（Next.js）、`8000:8000`（FastAPI）、`5432:5432`（PostgreSQL）
 
 ### 13.2 サービス定義（案）
 
