@@ -1,0 +1,24 @@
+:root {
+  color-scheme: light;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+  background: #ffffff;
+  color: #1a1a1a;
+}
+
+.header {
+  padding: 16px 24px;
+  border-bottom: 4px solid #58cc02;
+}
+
+.header h1 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.main {
+  padding: 24px;
+}

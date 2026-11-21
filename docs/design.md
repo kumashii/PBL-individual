@@ -223,13 +223,22 @@ erDiagram
 
 ```
 GET /api/health
-- プロセスの生存確認
+- プロセスの生存と、データベースへの接続を確認する
 
-Response:
+Response（DB に接続できるとき）: HTTP 200
 {
-  "status": "ok"
+  "status": "ok",
+  "db": "ok"
+}
+
+Response（DB に接続できないとき）: HTTP 503
+{
+  "status": "error",
+  "db": "error"
 }
 ```
+
+接続確認は `SELECT 1` で行う。ヘルスチェックは生存と DB 到達性を同じキーで返すため、失敗時も「7. エラーハンドリング」の形式にはしない。テーブルが未作成でも、サーバへ接続できれば成功とする。
 
 ### 3.2 YouTube字幕取得API
 
@@ -729,11 +738,11 @@ Response:
 
 | コンポーネント | 技術 | 備考 |
 |----------------|------|------|
-| 言語 | Python | 3.11 以上を候補とする |
-| Web フレームワーク | FastAPI | 課題指定 |
-| ASGI サーバ | Uvicorn | |
-| ORM | SQLAlchemy | マイグレーションは Alembic を候補とする |
-| データベース | PostgreSQL | Compose で起動 |
+| 言語 | Python 3.12 | 3.11 以上。イメージは `python:3.12-slim` |
+| Web フレームワーク | FastAPI 0.165 | 課題指定 |
+| ASGI サーバ | Uvicorn 0.54 | 開発時は `--reload` |
+| ORM | SQLAlchemy 2.1 | 接続ドライバは psycopg 3.3。マイグレーションは Alembic を候補とする（環境構築の段階では未導入） |
+| データベース | PostgreSQL 16 | Compose で起動。イメージは `postgres:16` |
 | 字幕取得 | youtube-transcript-api（候補） | 非公式。差し替え可能なサービス層に閉じる |
 | 字幕解析 | 自前パーサ、または軽量ライブラリ | `.srt` / `.vtt` |
 | 辞書参照 | Free Dictionary API（候補） | バックエンドから呼び出す |
@@ -744,8 +753,8 @@ Response:
 
 | コンポーネント | 技術 | 備考 |
 |----------------|------|------|
-| フレームワーク | Next.js（App Router） | 課題指定。TypeScript |
-| 言語 | TypeScript | 課題指定 |
+| フレームワーク | Next.js 16（App Router） | 課題指定。16.4 |
+| 言語 | TypeScript 5.9 | 課題指定。UI は React 19 |
 | プレイヤー | YouTube IFrame Player API | 公式埋め込み |
 | HTTP クライアント | fetch またはこれに準ずるもの | `lib/api` に集約する |
 
@@ -854,7 +863,7 @@ PBL-individual/
     └── frontend/
 ```
 
-実装の進みに合わせてテスト配置やファイル分割を変えてよいが、`docs/` と3コンテナ構成は維持する。`pronunciation.py` / `explanations.py` / `ai_usage.py` および対応するサービスは、FR-010〜FR-012 の実装時に追加する。
+実装の進みに合わせてテスト配置やファイル分割を変えてよいが、`docs/` と3コンテナ構成は維持する。`pronunciation.py` / `explanations.py` / `ai_usage.py` および対応するサービスは、FR-010〜FR-012 の実装時に追加する。`alembic/` はマイグレーション導入時に追加する。環境構築の段階では置かない。
 
 ---
 
@@ -874,8 +883,9 @@ flowchart TB
     end
 ```
 
-- ボリューム: `./frontend:/app`（フロントのソース）、`./backend:/app`（バックのソース）、`postgres_data`（DB の永続化）
+- ボリューム: `./frontend:/app`（フロントのソース）、`./backend:/app`（バックのソース）、`postgres_data`（DB の永続化）。フロントの `node_modules` は名前付きボリューム `frontend_node_modules` に分離し、ソースをマウントしても依存関係が隠れないようにする
 - 公開ポート: `3000:3000`（Next.js）、`8000:8000`（FastAPI）、`5432:5432`（PostgreSQL）
+- 未設定の環境変数は、`.env.example` と同じローカル用ダミー値にフォールバックする
 
 ### 13.2 サービス定義（案）
 
@@ -888,9 +898,11 @@ services:
     ports:
       - "${FRONTEND_PORT:-3000}:3000"
     environment:
-      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL}
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000}
+      WATCHPACK_POLLING: "true"
     volumes:
       - ./frontend:/app
+      - frontend_node_modules:/app/node_modules
     depends_on:
       - backend
 
@@ -899,8 +911,8 @@ services:
     ports:
       - "${BACKEND_PORT:-8000}:8000"
     environment:
-      DATABASE_URL: ${DATABASE_URL}
-      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://app:password@db:5432/subtitle_learning}
+      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:3000}
       DICTIONARY_API_BASE_URL: ${DICTIONARY_API_BASE_URL:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       GROQ_MODEL: ${GROQ_MODEL:-gpt-oss-120b}
@@ -917,19 +929,20 @@ services:
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     environment:
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:-app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
+      POSTGRES_DB: ${POSTGRES_DB:-subtitle_learning}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-app} -d ${POSTGRES_DB:-subtitle_learning}"]
       interval: 5s
       timeout: 5s
       retries: 10
 
 volumes:
   postgres_data:
+  frontend_node_modules:
 ```
 
 - バックエンドは DB のヘルスチェック成功後に起動する
@@ -1002,3 +1015,4 @@ PostgreSQL の採用は 2026-11-21 に確定した。画面の見た目は Duoli
 | 0.2 | 2026-11-21 | Edgar | データベースを PostgreSQL に確定 |
 | 0.3 | 2026-11-21 | Edgar | 構成図・ER図・Docker 構成図を Mermaid に書き換え |
 | 0.4 | 2026-11-21 | Edgar | TBD-001 確定を反映。文法解説キャッシュと AI 使用回数のテーブル・API・環境変数（`GROQ_API_KEY` 等）を追加。UI 方針（Duolingo 風）を追記 |
+| 0.5 | 2026-11-21 | Griff | ヘルスチェックに DB 接続結果を追加。技術スタックの版を確定。Compose のダミー値フォールバックと `frontend_node_modules` を追記 |
