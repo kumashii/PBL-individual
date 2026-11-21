@@ -16,11 +16,11 @@ cp .env.example .env
 docker compose up --build
 ```
 
-初回はイメージのビルドと PostgreSQL の初期化があるため、起動まで少し時間がかかります。バックエンドはデータベースのヘルスチェックが成功してから起動し、フロントエンドはそのあと、`GET /api/health` が成功してから起動します。
+初回はイメージのビルドと PostgreSQL の初期化があるため、起動まで少し時間がかかります。バックエンドはデータベースのヘルスチェックが成功してから起動し、その起動時に `alembic upgrade head` を実行してから API を起動します。フロントエンドはそのあと、`GET /api/health` が成功してから起動します。
 
 | サービス | URL | 説明 |
 |----------|-----|------|
-| frontend | http://localhost:3000 | トップページ（Next.js） |
+| frontend | http://localhost:3000 | トップページ（仮の表示名フォームと一覧） |
 | backend | http://localhost:8000/api/health | ヘルスチェック（FastAPI） |
 | db | localhost:5432 | PostgreSQL |
 
@@ -52,6 +52,40 @@ curl -i http://localhost:8000/api/health
 docker compose start db
 ```
 
+表示名の保存と一覧:
+
+```bash
+curl -fsS -X POST http://localhost:8000/api/sources \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"仮のタイトル"}'
+
+curl -fsS http://localhost:8000/api/sources
+```
+
+`POST /api/sources` は HTTP 201 で保存した 1 件を返します。`GET /api/sources` は `{"items":[...]}` を、新しい順で返します。トップページ http://localhost:3000 のフォームから同じ操作ができます。送信すると、その表示名が一覧に出ます。
+
+空の表示名や、空白を除いて 500 文字を超える表示名は HTTP 400 です。
+
+```json
+{"error":{"code":"INVALID_REQUEST","message":"表示名を入力してください。","details":{}}}
+```
+
+## マイグレーション
+
+`sources` テーブルは Alembic の最初のリビジョンで作ります。`docker compose up` では backend コンテナの起動時に適用されます。ボリュームを消してコンテナを作り直しても、同じマイグレーションで表が作られます。
+
+起動中のコンテナに手動で適用する場合:
+
+```bash
+docker compose exec backend alembic upgrade head
+```
+
+`backend/requirements.txt` を変えたとき（Alembic の追加を含む）は、イメージを作り直してから起動します。
+
+```bash
+docker compose up --build
+```
+
 ## 停止
 
 ```bash
@@ -74,5 +108,5 @@ docker compose up --build
 
 ## この段階で入れていないもの
 
-- データベースのマイグレーション（Alembic を含む）。スキーマ作成は別作業です。
-- 字幕取得、単語帳などの機能。
+- YouTube 字幕の取得、字幕ファイルの読み込み、学習画面、単語帳（FR-001 以降）。
+- トップページのフォームは表示名の保存と一覧だけです。字幕の中身は保存しません。

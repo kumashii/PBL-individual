@@ -21,4 +21,38 @@ body {
 
 .main {
   padding: 24px;
+  max-width: 40rem;
+}
+
+.source-form-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.source-form-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px;
+  font: inherit;
+}
+
+.source-form-row button {
+  padding: 8px 16px;
+  font: inherit;
+}
+
+.source-list {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+}
+
+.source-list li {
+  padding: 8px 0;
+  border-bottom: 1px solid #e5e5e5;
+}
+
+.error {
+  color: #9b1c1c;
 }

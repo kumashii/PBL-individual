@@ -1,10 +1,14 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
+from app.api.errors import ApiError, error_body
 from app.api.health import router as health_router
+from app.api.sources import router as sources_router
 from app.config import get_settings
 
 settings = get_settings()
@@ -18,7 +22,7 @@ def configure_logging(level_name: str) -> None:
     )
     handler = logging.StreamHandler()
     handler.setFormatter(formatter)
-    for name in ("main", "health"):
+    for name in ("main", "health", "sources"):
         named = logging.getLogger(name)
         named.handlers.clear()
         named.setLevel(level)
@@ -45,3 +49,32 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(health_router, prefix="/api")
+app.include_router(sources_router, prefix="/api")
+
+
+@app.exception_handler(ApiError)
+async def api_error_handler(_request: Request, exc: ApiError) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code,
+        content=error_body(exc.code, exc.message),
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request_handler(
+    _request: Request,
+    _exc: RequestValidationError,
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=400,
+        content=error_body("INVALID_REQUEST", "入力内容を確認してください。"),
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_error_handler(_request: Request, exc: Exception) -> JSONResponse:
+    logger.exception("unhandled error: %s", type(exc).__name__)
+    return JSONResponse(
+        status_code=500,
+        content=error_body("INTERNAL_ERROR", "処理に失敗しました。"),
+    )

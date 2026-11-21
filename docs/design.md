@@ -31,8 +31,8 @@ flowchart TB
 
 ### 1.3 データ更新方針
 
-- スキーマ変更は、バックエンドでマイグレーションツール（Alembic を候補とする）を用いてバージョン管理する。
-- ローカルでは Compose 起動時、または明示的なコマンドでマイグレーションを適用できるようにする。
+- スキーマ変更は、バックエンドの Alembic でバージョン管理する。
+- ローカルでは backend コンテナの起動時に `alembic upgrade head` を実行する。起動中のコンテナへ手動で適用する場合は `docker compose exec backend alembic upgrade head` を使う。
 - 接続情報は `.env` で管理し、`.env` はリポジトリに含めない。`.env.example` に変数名とダミー値のみを置く。
 
 ---
@@ -126,6 +126,8 @@ erDiagram
 - PRIMARY KEY (`id`)
 - INDEX (`youtube_video_id`)
 - INDEX (`created_at`)
+
+最初のマイグレーション（リビジョン `0001_sources`）でこの表を作る。`subtitle_cues` 以降の表は、対応する機能のマイグレーションで追加する。
 
 #### subtitle_cues テーブル
 
@@ -481,6 +483,61 @@ Response:
 - `remaining` は `max(limit - used, 0)` とする
 - フロントエンドは、この値をヘッダー等に表示する
 
+### 3.10 仮のソース作成・一覧（疎通確認）
+
+画面から DB へ保存し、一覧を画面に戻すための仮 API である。字幕の取得やファイルの解析は行わない。YouTube 字幕（3.2）とファイルアップロード（3.3）は、この API とは別に後から実装する。
+
+```
+POST /api/sources
+- 表示名（title）だけを sources に保存する
+
+Request:
+{
+  "title": "仮のタイトル"
+}
+
+Response: HTTP 201
+{
+  "id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  "source_type": "file",
+  "title": "仮のタイトル",
+  "youtube_video_id": null,
+  "original_filename": null,
+  "language": "en",
+  "created_at": "2026-11-21T10:16:59.692305Z"
+}
+```
+
+- `title` は必須。前後の空白は除き、空なら `INVALID_REQUEST`（400）
+- 空白を除いた長さが 500 文字を超える場合も `INVALID_REQUEST`（400）
+- リクエストの形が JSON として不正な場合も `INVALID_REQUEST`（400）。形式は「7. エラーハンドリング」に従う
+- 保存する `source_type` は `file` とする。`youtube` は `youtube_video_id` が必須であり、表示名だけでは満たせない。ファイルの実体はこの API では受け取らない
+- `language` は `en`。`youtube_video_id` と `original_filename` は NULL
+- `created_at` は ISO 8601 で返す。データベースの時刻が UTC のときは末尾が `Z` になる
+
+```
+GET /api/sources
+- 保存済みソースを、作成日時の新しい順で返す
+
+Response:
+{
+  "items": [
+    {
+      "id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+      "source_type": "file",
+      "title": "仮のタイトル",
+      "youtube_video_id": null,
+      "original_filename": null,
+      "language": "en",
+      "created_at": "2026-11-21T10:16:59.692305Z"
+    }
+  ]
+}
+```
+
+- 0 件のときは `items` が空配列
+- 同じ `created_at` のときは `id` の降順で並べる
+
 ---
 
 ## 4. モジュール設計
@@ -492,7 +549,7 @@ Response:
 | モジュール | 責務 |
 |------------|------|
 | `app.main` | FastAPI アプリケーションの初期化、CORS、ルータ登録 |
-| `app.api.sources` | YouTube 字幕取得、ファイルアップロード、ソース取得のエンドポイント |
+| `app.api.sources` | ソースのエンドポイント。現時点は仮の作成と一覧。YouTube 字幕取得、ファイルアップロード、ソース取得は以降で追加する |
 | `app.api.dictionary` | 単語の意味取得エンドポイント |
 | `app.api.vocabulary` | 単語帳の作成・一覧・削除エンドポイント |
 | `app.api.pronunciation` | カタカナ読みエンドポイント（FR-010 実装時） |
@@ -504,8 +561,8 @@ Response:
 | `app.services.katakana` | CMUdict の読み込みと ARPAbet からカタカナへの変換（FR-010 実装時） |
 | `app.services.grammar` | 文法解説の生成（Groq 等）とキャッシュ参照（FR-011 実装時） |
 | `app.services.ai_usage` | 日次の使用回数の取得・加算と上限判定（FR-012 実装時） |
-| `app.models` | SQLAlchemy モデル（sources, subtitle_cues, vocabulary_items。FR-011 / FR-012 では cache / usage も追加） |
-| `app.schemas` | リクエスト / レスポンスの Pydantic スキーマ |
+| `app.models` | SQLAlchemy モデル。現時点は sources。subtitle_cues と vocabulary_items、および FR-011 / FR-012 の cache / usage はそれぞれの実装時に追加する |
+| `app.schemas` | リクエスト / レスポンスの Pydantic スキーマ。現時点は sources の仮作成と一覧 |
 | `app.database` | DB セッションと接続 |
 | `app.config` | 環境変数から設定を読み込む |
 
@@ -515,7 +572,8 @@ Response:
 
 | モジュール | 責務 |
 |------------|------|
-| `app/page` | トップ画面（URL入力、ファイル選択） |
+| `app/page` | トップ画面。現時点は仮の表示名の入力と一覧。URL入力とファイル選択は FR-001 / FR-002 で置き換える |
+| `components/ProvisionalSourceForm` | 仮の表示名の入力と、保存結果の一覧 |
 | `app/study/[sourceId]/page` | 学習画面（プレイヤー、字幕一覧、単語ポップアップ） |
 | `app/vocabulary/page` | 単語帳一覧 |
 | `components/YoutubePlayer` | YouTube IFrame Player のラップ。再生位置の通知とシーク |
@@ -523,7 +581,7 @@ Response:
 | `components/WordPopup` | 意味・発音・（FR-010 実装後は）カタカナ読みの表示と保存 |
 | `components/GrammarPanel` | セリフの文法解説の表示（FR-011 実装時） |
 | `components/AiUsageCounter` | AI 使用回数と上限の表示（FR-012 実装時） |
-| `lib/api` | バックエンド API クライアント |
+| `lib/api` | バックエンド API クライアント。現時点は sources の作成と一覧 |
 
 ---
 
@@ -534,6 +592,8 @@ Response:
 画面は3つとする。MVP の導線は「トップ → 学習画面 → 単語ポップアップ / 単語帳」である。見た目の方針は 5.5 に従う。
 
 #### トップ画面（`/`）
+
+現時点のトップ画面は、疎通確認用の仮フォームである。表示名を入力して送信すると `POST /api/sources` で保存し、`GET /api/sources` の結果を一覧に出す。下のワイヤーフレームは FR-001 / FR-002 実装後の目標であり、この段階では作らない。
 
 ```
 ┌─────────────────────────────────────────────┐
@@ -597,6 +657,8 @@ Response:
 | トップ | `/` | FR-001, FR-002 |
 | 学習画面 | `/study/[sourceId]` | FR-003, FR-004, FR-005（保存）。MVP 後は FR-010, FR-011, FR-012 |
 | 単語帳 | `/vocabulary` | FR-005（一覧・削除・出典へ戻る）。MVP 後は FR-010（カタカナ） |
+
+上表は目標の対応である。現時点の `/` は仮の表示名フォームと一覧だけを持ち、FR-001 と FR-002 は未実装である。
 
 ### 5.3 プレイヤーと字幕の同期
 
@@ -741,7 +803,7 @@ Response:
 | 言語 | Python 3.12 | 3.11 以上。イメージは `python:3.12-slim` |
 | Web フレームワーク | FastAPI 0.165 | 課題指定 |
 | ASGI サーバ | Uvicorn 0.54 | 開発時は `--reload` |
-| ORM | SQLAlchemy 2.1 | 接続ドライバは psycopg 3.3。マイグレーションは Alembic を候補とする（環境構築の段階では未導入） |
+| ORM | SQLAlchemy 2.1 | 接続ドライバは psycopg 3.3。マイグレーションは Alembic 1.20（1.20.1）。最初のリビジョンで `sources` を作る |
 | データベース | PostgreSQL 16 | Compose で起動。イメージは `postgres:16` |
 | 字幕取得 | youtube-transcript-api（候補） | 非公式。差し替え可能なサービス層に閉じる |
 | 字幕解析 | 自前パーサ、または軽量ライブラリ | `.srt` / `.vtt` |
@@ -827,6 +889,7 @@ PBL-individual/
 │       │   └── vocabulary/
 │       │       └── page.tsx
 │       ├── components/
+│       │   ├── ProvisionalSourceForm.tsx
 │       │   ├── YoutubePlayer.tsx
 │       │   ├── CueList.tsx
 │       │   └── WordPopup.tsx
@@ -834,9 +897,12 @@ PBL-individual/
 │           └── api.ts
 ├── backend/
 │   ├── Dockerfile
+│   ├── docker-entrypoint.sh
 │   ├── requirements.txt
 │   ├── alembic.ini
 │   ├── alembic/
+│   │   ├── env.py
+│   │   └── versions/
 │   └── app/
 │       ├── __init__.py
 │       ├── main.py
@@ -864,7 +930,7 @@ PBL-individual/
     └── frontend/
 ```
 
-実装の進みに合わせてテスト配置やファイル分割を変えてよいが、`docs/` と3コンテナ構成は維持する。`pronunciation.py` / `explanations.py` / `ai_usage.py` および対応するサービスは、FR-010〜FR-012 の実装時に追加する。`alembic/` はマイグレーション導入時に追加する。環境構築の段階では置かない。
+実装の進みに合わせてテスト配置やファイル分割を変えてよいが、`docs/` と3コンテナ構成は維持する。`pronunciation.py` / `explanations.py` / `ai_usage.py` および対応するサービスは、FR-010〜FR-012 の実装時に追加する。`alembic/` は `sources` のマイグレーションを含む。それ以降の表は、対応する機能の実装時にリビジョンを追加する。
 
 ---
 
@@ -961,6 +1027,7 @@ volumes:
 ```
 
 - バックエンドは DB のヘルスチェック成功後に起動する
+- backend コンテナは、起動時に `alembic upgrade head` を実行してから Uvicorn を起動する。起動中に手動で適用する場合は `docker compose exec backend alembic upgrade head` を使う
 - フロントエンドは、バックエンドの `GET /api/health` が成功してから起動する
 - 開発時はソースをマウントし、ホットリロードを有効にする
 - 公開用の Compose または別ホスティングは TBD-005 確定後に追記する
@@ -1005,6 +1072,15 @@ volumes:
 7. 上限未満なら Groq 等で解説を生成し、キャッシュへ保存し、使用回数を 1 増やす
 8. フロントエンドは解説と、`GET /api/ai/usage`（またはレスポンス内の `usage`）を画面に表示する
 
+### 14.5 仮の表示名を保存する（疎通確認）
+
+1. ユーザーがトップ画面のフォームに表示名を入力する
+2. フロントエンドが `POST /api/sources` を呼び出す
+3. バックエンドが `sources` に 1 行保存する
+4. フロントエンドが `GET /api/sources` で一覧を再取得し、画面に表示する
+
+YouTube 字幕の取得（14.1）とファイル読み込み（14.2）は、この仮の作成とは別の API で後から実装する。
+
 ---
 
 ## 15. 未確定事項が設計に与える影響
@@ -1033,3 +1109,4 @@ PostgreSQL の採用は 2026-11-21 に確定した。画面の見た目は Duoli
 | 0.4 | 2026-11-21 | Edgar | TBD-001 確定を反映。文法解説キャッシュと AI 使用回数のテーブル・API・環境変数（`GROQ_API_KEY` 等）を追加。UI 方針（Duolingo 風）を追記 |
 | 0.5 | 2026-11-21 | Griff | ヘルスチェックに DB 接続結果を追加。技術スタックの版を確定。Compose のダミー値フォールバックと `frontend_node_modules` を追記 |
 | 0.6 | 2026-11-21 | Griff | DB ヘルスチェックに start_period を追加。フロントエンドはバックエンドのヘルスチェック成功後に起動する。ディレクトリ構成に verification-log を追加 |
+| 0.7 | 2026-11-21 | Griff | Alembic を採用し、`sources` の初回マイグレーションと仮の `POST /api/sources`・`GET /api/sources` を追加。起動時のマイグレーション適用を追記 |
