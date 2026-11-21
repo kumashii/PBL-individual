@@ -158,7 +158,7 @@
 
 - **日付**: 2026-11-21
 - **issue**: [#19](https://github.com/kumashii/PBL-individual/issues/19)
-- **プルリクエスト**: [#20](https://github.com/kumashii/PBL-individual/pull/20)
+- **プルリクエスト**: [#20](https://github.com/kumashii/PBL-individual/pull/20)（マージ済み、2026-11-21）
 - **何をしたか**:
   バックエンドに pytest を入れ、#2 で作った `GET /api/health`、`POST /api/sources`、`GET /api/sources` の自動テストを 14 件書いた。`docker compose exec backend pytest` で実行できる。開発用の DB を汚さないよう、同じ PostgreSQL の中にテスト専用の DB（`subtitle_learning_test`）を自動で作り、マイグレーションを当てて使う。各テストは終わるとロールバックするので、テスト用の DB にもデータは残らない。テスト用の依存は `requirements-dev.txt` に分け、開発用のイメージに入れた。issue の項目に加えて、設計書にある「`created_at` が同じときは `id` の降順」と「JSON として壊れた本文も `INVALID_REQUEST`」もテストした。このファイルでは、PR #18 の節をマージ済みに直した。
 - **追加したファイル**:
@@ -173,3 +173,22 @@
   `docker compose exec backend pytest` を実行し、`14 passed, 1 warning` を確認した。テストのあと、開発用の DB とテスト用の DB にデータが残っていないことも確認した。詳細は [`docs/verification-log.md`](./verification-log.md) の「バックエンドの自動テスト（issue #19）」を参照。
 - **つまずいたこと**:
   テストを 1 つのトランザクションに包むと、PostgreSQL の `now()` がどの行でも同じ時刻になる。そのため、API で続けて保存するだけでは「新しい順」を確かめられなかった。並び順のテストでは、`created_at` をずらした行を直接入れるようにした。また、設計書のディレクトリ構成ではテストをリポジトリ直下の `tests/` に置く案だったが、backend コンテナからは見えないため、`backend/tests/` に置き、設計書を直した。
+
+---
+
+## workflow-rules の「テストの方針」を実態に合わせる（PR #22）
+
+- **日付**: 2026-11-21
+- **issue**: [#21](https://github.com/kumashii/PBL-individual/issues/21)
+- **プルリクエスト**: [#22](https://github.com/kumashii/PBL-individual/pull/22)
+- **何をしたか**:
+  `docs/workflow-rules.md` の「テストの方針」から、「`/api/health` と `/api/sources` の自動テストがまだない」という古い記述を消し、PR #20 で追加済みと書き直した。あわせて「テストの置き場所と DB の扱い」を足し、テストは `backend/tests/` に置くこと、テスト用の道具は `backend/requirements-dev.txt` に書くこと、テスト専用 DB とロールバックでデータを残さないことを書いた。バージョンを 0.6 から 0.7 にした。このファイルでは、PR #20 の節をマージ済みに直した。
+- **追加したファイル**:
+  （なし）
+- **変更したファイル**:
+  - `docs/workflow-rules.md`
+  - `docs/What_I_did.md`
+- **なぜ**:
+  PR #20 で自動テストが入り、ルールの記述が実態と合わなくなったため。次に実装する人が、テストをどこにどう書けばよいか迷わないようにするため。
+- **どう確かめたか**:
+  ドキュメントだけの変更である。コードは変更していないため、自動テストは実行していない。
