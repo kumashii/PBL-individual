@@ -189,6 +189,7 @@ PostgreSQL は `source_type IN ('youtube', 'file')` を `= ANY (ARRAY[...])` と
 - 型チェックと、バックエンドの自動テストが通る
 - トップ画面に、YouTube の入力欄、ファイルの選択欄、取り込んだ字幕の一覧が出る
 - 画面から YouTube の URL を入れると、字幕が保存され、件数とタイトルが出る
+- 画面から .srt / .vtt を選ぶと、字幕が保存される
 - 画面が呼ぶ API（multipart と JSON）が、CORS を含めて応える。エラーのときも、日本語の `message` が画面に届く
 
 ### 結果
@@ -200,6 +201,8 @@ PostgreSQL は `source_type IN ('youtube', 'file')` を `= ANY (ARRAY[...])` と
 | `GET http://localhost:13000/` の HTML | 「YouTube から学ぶ」「または、字幕ファイルを読み込む」「取り込んだ字幕」、ボタン「字幕を取り込む」「ファイルを取り込む」、ファイル欄の `accept=".srt,.vtt"` がある。仮のフォーム（表示名）は無い |
 | 画面から本物の YouTube の URL を取り込む（オーナーが操作） | 成功。動画のタイトルが表示された。ログは `transcript fetched: video_id=8R-sWjGS6GM language=en generated=True cue_count=153` と `201 Created`。人が付けた英語字幕が無い動画で、自動生成の字幕が使われた |
 | 同じ動画をもう一度取り込む（オーナーが操作） | 成功。別のソースとして保存された（`id` が異なる） |
+| 画面から `backend/tests/fixtures/sample.srt` を取り込む（オーナーが操作） | 成功。ログは `source imported: source_type=file cue_count=3` と `201 Created`。DB はタイトルとファイル名が `sample.srt`、字幕は `1200-3400 Hello, how are you?` / `4000-6500 I'm fine, thank you.` / `7000-8250 See you & take care.`（タグと `&amp;` は取り除かれている） |
+| 画面から `backend/tests/fixtures/sample.vtt` を取り込む（オーナーが操作） | 成功。`201 Created`、`cue_count=3`。DB の字幕は `sample.srt` と同じ時刻と本文（ヘッダー、NOTE、STYLE、識別子、位置の指定、`<v>`・`<c>` タグは読み飛ばされている） |
 | 画面の YouTube 欄で、取り込めない入力を送る（オーナーが操作） | API は 400 を返した（7 回）。画面に出た文言は記録していない |
 | Origin `http://localhost:13000` から `POST /api/sources/files`（`sample.srt`、multipart） | HTTP 201、`cue_count` は 3、`access-control-allow-origin: http://localhost:13000` |
 | 同じ Origin から `.txt` を送る | HTTP 400 `UNSUPPORTED_SUBTITLE_FORMAT`。CORS のヘッダーが付き、画面がメッセージを読める |
@@ -208,7 +211,6 @@ PostgreSQL は `source_type IN ('youtube', 'file')` を `= ANY (ARRAY[...])` と
 
 ### 確かめていないこと
 
-- **画面からのファイルの取り込み（.srt / .vtt）は、手で確かめていない。** 同じ形の通信はコマンドで確かめたが、ブラウザでファイルを選んでボタンを押す流れは未確認である。issue #24 の完了条件のうち、この項目は未確認のまま PR を出した。
 - 取り込み中の表示（ボタンが「取り込み中…」になり、押せなくなる）、失敗したときの赤い帯の文言、送る前のファイルの確認（2MB と拡張子）は、画面では確かめていない。
 
 ### 既知の問題
