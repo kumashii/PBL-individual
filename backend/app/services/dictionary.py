@@ -1,4 +1,7 @@
-"""単語の整形と、外部の辞書 API（Free Dictionary API）の呼び出し。
+"""単語の整形と、辞書を引く処理。
+
+日本語の意味は同梱の英和辞書（app.services.ejdict）から、発音記号と英語の語釈は外部の辞書 API
+（Free Dictionary API）から取り、1 つの DictionaryEntry にまとめる（issue #34）。
 
 辞書 API の応答の形は、このモジュールの中で内部の形（DictionaryEntry）にそろえる。
 辞書のサービスを替えるときは、このモジュールだけを直し、API の入出力は変えない（docs/design.md 4.1）。
@@ -7,11 +10,12 @@
 import logging
 import re
 import urllib.parse
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import requests
 
 from app.config import get_settings
+from app.services import ejdict
 
 logger = logging.getLogger("dictionary")
 
@@ -35,7 +39,7 @@ class InvalidWord(Exception):
 
 
 class WordNotFound(Exception):
-    """辞書に語釈がないとき。"""
+    """英和辞書にも英英辞書にも載っていないとき。"""
 
 
 class DictionaryUnavailable(Exception):
@@ -52,7 +56,10 @@ class Meaning:
 class DictionaryEntry:
     word: str
     pronunciation: str | None
+    # 英英辞書の語釈。英和辞書に載っていない語のときに画面に出す。
     meanings: list[Meaning]
+    # 英和辞書の日本語の意味。画面ではこちらを先に（あれば、こちらだけを）出す。
+    japanese_meanings: list[str] = field(default_factory=list)
 
 
 def normalize_word(raw: str) -> str:
@@ -71,17 +78,42 @@ def normalize_word(raw: str) -> str:
 
 
 def lookup(word: str) -> DictionaryEntry:
-    """整形済みの単語を辞書 API で引き、内部の形にして返す。
+    """整形済みの単語を英和辞書と英英辞書で引き、1 つにまとめて返す。
 
-    world's や it's のように 's が付いた語は、辞書にないことが多い。見つからなければ 's を外して引き直す。
-    返す DictionaryEntry の word は、実際に引けた語にする（画面で何を調べた結果かがわかるようにするため）。
+    - 日本語の意味は英和辞書から、発音記号と英語の語釈は英英辞書（外部 API）から取る
+    - どちらか一方に載っていれば返す。英和辞書に載っていれば、英英辞書につながらなくても
+      発音記号なしで返す（日本語の意味のほうが学習には大事なため）
+    - world's や it's のように 's が付いた語は、辞書にないことが多い。どちらにも無ければ 's を外して引き直す
+    - 返す DictionaryEntry の word は、実際に引けた語にする（画面で何を調べた結果かがわかるようにするため）
     """
-    try:
-        return _lookup_once(word)
-    except WordNotFound:
-        if not word.endswith("'s") or len(word) <= 2:
-            raise
-    return _lookup_once(word[:-2])
+    candidates = [word]
+    if word.endswith("'s") and len(word) > 2:
+        candidates.append(word[:-2])
+
+    # 英英辞書につながらなかったときの例外。's を外した語も英和辞書で引いてから、エラーにするかを決める。
+    # world's は英和辞書に無いが world はある。英英辞書が落ちていても、日本語の意味は出せるようにするため。
+    unavailable: DictionaryUnavailable | None = None
+    for candidate in candidates:
+        japanese = ejdict.japanese_meanings(candidate)
+        english: DictionaryEntry | None = None
+        # 一度つながらなかったら、もう呼ばない。タイムアウトを 2 回待たせないため。
+        if unavailable is None:
+            try:
+                english = _lookup_once(candidate)
+            except WordNotFound:
+                pass
+            except DictionaryUnavailable as exc:
+                unavailable = exc
+        if japanese or english is not None:
+            return DictionaryEntry(
+                word=candidate,
+                pronunciation=english.pronunciation if english else None,
+                meanings=english.meanings if english else [],
+                japanese_meanings=japanese,
+            )
+    if unavailable is not None:
+        raise unavailable
+    raise WordNotFound()
 
 
 def _lookup_once(word: str) -> DictionaryEntry:

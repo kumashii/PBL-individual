@@ -58,6 +58,7 @@ class DictionaryEntryRead(BaseModel):
     word: str
     pronunciation: str | None
     meanings: list[DictionaryMeaning]
+    japanese_meanings: list[str]
 
 
 class VocabularyItemCreate(BaseModel):

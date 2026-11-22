@@ -22,11 +22,15 @@ export function partOfSpeechLabel(partOfSpeech: string | null): string {
 }
 
 /**
- * 単語帳に残す意味の文字列を作る。ポップアップに出した分（品詞ごとに最大 3 件）をすべて残す。
- * 品詞ごとに 1 行にし、語釈は「 / 」でつなぐ。例: 「名詞: A greeting. / ...」
- * 単語帳の列は文字列 1 つなので、行で分けておけば、単語帳でも品詞ごとに読める。
+ * 単語帳に残す意味の文字列を作る。ポップアップに出した分をすべて残す。
+ * 日本語の意味があれば、それを 1 件ずつ 1 行にする（英英の語釈は残さない。画面に出していないため）。
+ * 無ければ英英の語釈を、品詞ごとに 1 行にし、語釈は「 / 」でつなぐ。例: 「名詞: A greeting. / ...」
+ * 単語帳の列は文字列 1 つなので、行で分けておけば、単語帳でも区切りごとに読める。
  */
 export function formatDefinition(entry: DictionaryEntry): string | null {
+  if (entry.japanese_meanings.length > 0) {
+    return entry.japanese_meanings.join("\n");
+  }
   const lines = entry.meanings
     .filter((meaning) => meaning.definitions.length > 0)
     .map((meaning) => `${partOfSpeechLabel(meaning.part_of_speech)}: ${meaning.definitions.join(" / ")}`);

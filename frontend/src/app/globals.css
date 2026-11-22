@@ -543,6 +543,16 @@ a.button-secondary {
   padding-left: 1.4em;
 }
 
+.japanese-meanings {
+  margin: 0;
+  padding-left: 1.4em;
+  line-height: 1.6;
+}
+
+.japanese-meanings li + li {
+  margin-top: 4px;
+}
+
 .word-popup-cue {
   margin: 8px 0 0;
   font-size: 0.85rem;

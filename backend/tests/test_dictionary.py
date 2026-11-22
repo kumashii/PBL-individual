@@ -1,9 +1,12 @@
-"""単語の意味取得（GET /api/dictionary）と辞書サービスのテスト。辞書 API へは接続しない。"""
+"""単語の意味取得（GET /api/dictionary）と辞書サービスのテスト。辞書 API へは接続しない。
+
+英和辞書（app.services.ejdict）は、テストごとに決めた中身に差し替える。実データのテストは test_ejdict.py。
+"""
 
 import pytest
 import requests
 
-from app.services import dictionary
+from app.services import dictionary, ejdict
 from app.services.dictionary import (
     DictionaryEntry,
     DictionaryUnavailable,
@@ -53,6 +56,14 @@ class FakeResponse:
         if self._invalid_json:
             raise ValueError("not json")
         return self._payload
+
+
+@pytest.fixture(autouse=True)
+def japanese(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[str]]:
+    """英和辞書の差し替え。既定は空（どの語も載っていない）で、英英辞書だけの動きを確かめる。"""
+    table: dict[str, list[str]] = {}
+    monkeypatch.setattr(ejdict, "japanese_meanings", lambda word: list(table.get(word, [])))
+    return table
 
 
 @pytest.fixture
@@ -230,6 +241,82 @@ def test_lookup_unavailable(fake_get, result: FakeResponse | Exception) -> None:
         lookup("hello")
 
 
+# lookup（英和辞書と合わせる）
+
+
+def test_lookup_adds_japanese_meanings(fake_get, japanese: dict[str, list[str]]) -> None:
+    japanese["hello"] = ["もしもし", "こんにちは"]
+    fake_get(FakeResponse(200, HELLO_PAYLOAD))
+
+    entry = lookup("hello")
+
+    assert entry.japanese_meanings == ["もしもし", "こんにちは"]
+    assert entry.pronunciation == "/həˈləʊ/"
+    assert entry.meanings[0].part_of_speech == "noun"
+
+
+def test_lookup_japanese_only_when_english_not_found(fake_get, japanese: dict[str, list[str]]) -> None:
+    japanese["gonna"] = ["going toの短縮形"]
+    fake_get(FakeResponse(404, {}))
+
+    entry = lookup("gonna")
+
+    assert entry == DictionaryEntry(word="gonna", pronunciation=None, meanings=[], japanese_meanings=["going toの短縮形"])
+
+
+def test_lookup_japanese_survives_english_outage(fake_get, japanese: dict[str, list[str]]) -> None:
+    # 英英辞書につながらなくても、日本語の意味があれば発音記号なしで返す。
+    japanese["hello"] = ["こんにちは"]
+    fake_get(requests.Timeout("slow"))
+
+    entry = lookup("hello")
+
+    assert entry.japanese_meanings == ["こんにちは"]
+    assert entry.pronunciation is None
+
+
+def test_lookup_retries_possessive_s_for_japanese(fake_get, japanese: dict[str, list[str]]) -> None:
+    japanese["world"] = ["世界"]
+    calls = fake_get(FakeResponse(404, {}))
+
+    entry = lookup("world's")
+
+    assert entry.word == "world"
+    assert entry.japanese_meanings == ["世界"]
+    assert [call["url"].rsplit("/", 1)[1] for call in calls] == ["world%27s", "world"]
+
+
+def test_lookup_possessive_s_finds_japanese_during_english_outage(fake_get, japanese: dict[str, list[str]]) -> None:
+    # 英英辞書が落ちていても、's を外した語が英和辞書にあれば日本語の意味を返す。英英辞書は 2 回目を呼ばない。
+    japanese["world"] = ["世界"]
+    calls = fake_get(requests.Timeout("slow"))
+
+    entry = lookup("world's")
+
+    assert entry == DictionaryEntry(word="world", pronunciation=None, meanings=[], japanese_meanings=["世界"])
+    assert len(calls) == 1
+
+
+def test_lookup_possessive_s_outage_without_japanese_is_unavailable(fake_get) -> None:
+    calls = fake_get(requests.Timeout("slow"))
+
+    with pytest.raises(DictionaryUnavailable):
+        lookup("world's")
+
+    assert len(calls) == 1
+
+
+def test_lookup_does_not_retry_when_japanese_found(fake_get, japanese: dict[str, list[str]]) -> None:
+    # 's 付きのまま英和辞書に載っていれば、その語の結果を返す（引き直さない）。
+    japanese["one's"] = ["oneの所有格"]
+    calls = fake_get(FakeResponse(404, {}))
+
+    entry = lookup("one's")
+
+    assert entry.word == "one's"
+    assert len(calls) == 1
+
+
 # GET /api/dictionary
 
 
@@ -247,6 +334,7 @@ def test_get_dictionary_returns_entry(client, fake_get) -> None:
         "definitions": ['"Hello!" or an equivalent greeting.'],
     }
     assert len(body["meanings"][1]["definitions"]) == 3
+    assert body["japanese_meanings"] == []
     # 整形してから辞書を引く。
     assert calls[0]["url"].endswith("/hello")
 
@@ -298,3 +386,29 @@ def test_get_dictionary_uses_configured_base_url(client, fake_get, monkeypatch: 
     client.get("/api/dictionary", params={"word": "hello"})
 
     assert calls[0]["url"] == "https://dict.example.invalid/v2/hello"
+
+
+def test_get_dictionary_returns_japanese_meanings(client, fake_get, japanese: dict[str, list[str]]) -> None:
+    japanese["hello"] = ["もしもし", "こんにちは"]
+    fake_get(FakeResponse(200, HELLO_PAYLOAD))
+
+    response = client.get("/api/dictionary", params={"word": "Hello"})
+
+    assert response.status_code == 200
+    assert response.json()["japanese_meanings"] == ["もしもし", "こんにちは"]
+    assert response.json()["pronunciation"] == "/həˈləʊ/"
+
+
+def test_get_dictionary_japanese_when_english_unavailable(client, fake_get, japanese: dict[str, list[str]]) -> None:
+    japanese["hello"] = ["こんにちは"]
+    fake_get(requests.Timeout("slow"))
+
+    response = client.get("/api/dictionary", params={"word": "hello"})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "word": "hello",
+        "pronunciation": None,
+        "meanings": [],
+        "japanese_meanings": ["こんにちは"],
+    }

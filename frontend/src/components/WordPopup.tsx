@@ -72,7 +72,18 @@ export function WordPopup({ lookup, cueText, alreadySaved, saveState, onSave, on
             {lookup.message}
           </p>
         ) : null}
-        {lookup.status === "ready" ? (
+        {lookup.status === "ready" && lookup.entry.japanese_meanings.length > 0 ? (
+          // 日本語の意味があれば、それだけを出す。英英の語釈は出さない（issue #34 でオーナーが決めた）。
+          <ol className="japanese-meanings">
+            {lookup.entry.japanese_meanings.map((meaning, index) => (
+              <li key={index}>{meaning}</li>
+            ))}
+          </ol>
+        ) : null}
+        {lookup.status === "ready" && lookup.entry.japanese_meanings.length === 0 ? (
+          <p className="hint">日本語の意味は見つかりませんでした。英語の説明を出しています。</p>
+        ) : null}
+        {lookup.status === "ready" && lookup.entry.japanese_meanings.length === 0 ? (
           <dl className="meanings">
             {lookup.entry.meanings.map((meaning, index) => (
               <div key={`${meaning.part_of_speech}-${index}`} className="meaning">

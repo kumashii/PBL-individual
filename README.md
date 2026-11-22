@@ -95,7 +95,7 @@ curl -fsS http://localhost:8000/api/sources/{source_id}
 curl -fsS 'http://localhost:8000/api/dictionary?word=hello'
 ```
 
-`{"word":"hello","pronunciation":"/həˈləʊ/","meanings":[{"part_of_speech":"noun","definitions":[...]}, ...]}` を返します。辞書は無料の Free Dictionary API をバックエンドから呼びます（登録不要）。辞書にない語は HTTP 404 `WORD_NOT_FOUND`、英字でない語は HTTP 400 `INVALID_REQUEST`、辞書につながらないときは HTTP 502 `EXTERNAL_API_ERROR` です。
+`{"word":"hello","pronunciation":"/həˈləʊ/","meanings":[{"part_of_speech":"noun","definitions":[...]}, ...],"japanese_meanings":["(電話の応答で)もしもし;...", ...]}` を返します。日本語の意味（`japanese_meanings`）は同梱の英和辞書 EJDict から、発音記号と英語の語釈（`meanings`）は無料の Free Dictionary API をバックエンドから呼んで取ります（どちらも登録不要）。どちらの辞書にもない語は HTTP 404 `WORD_NOT_FOUND`、英字でない語は HTTP 400 `INVALID_REQUEST`、英和辞書にない語で Free Dictionary API につながらないときは HTTP 502 `EXTERNAL_API_ERROR` です。
 
 単語帳（API）:
 
@@ -165,6 +165,10 @@ docker compose up --build
 ```
 
 フロントエンドの `node_modules` は名前付きボリューム `frontend_node_modules` に置いています。依存関係が古いときは `docker compose down -v` のあと、もう一度 `docker compose up --build` してください。
+
+## 同梱しているデータとライセンス
+
+- 英和辞書 **EJDict**（[kujirahand/EJDict](https://github.com/kujirahand/EJDict)）: パブリックドメイン（[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/deed.ja)）。`backend/app/data/ejdict.tsv.gz` に同梱しています。取得元の版、ライセンスの全文（`backend/app/data/EJDICT_LICENSE`）、作り直し方は [`backend/app/data/README.md`](backend/app/data/README.md) にあります
 
 ## この段階で入れていないもの
 

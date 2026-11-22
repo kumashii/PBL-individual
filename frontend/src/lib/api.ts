@@ -32,7 +32,10 @@ export type DictionaryMeaning = {
 export type DictionaryEntry = {
   word: string;
   pronunciation: string | null;
+  /** 英英辞書の語釈。日本語の意味が無い語のときだけ画面に出す。 */
   meanings: DictionaryMeaning[];
+  /** 英和辞書（EJDict）の日本語の意味。区切りごとに 1 件。 */
+  japanese_meanings: string[];
 };
 
 export type VocabularyItem = {
