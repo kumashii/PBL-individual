@@ -125,20 +125,23 @@ export function YoutubePlayer({ videoId, onTimeChange, ref }: Props) {
         if (cancelled) {
           return;
         }
-        playerRef.current = new YT.Player(target, {
+        const player = new YT.Player(target, {
           videoId,
           width: "100%",
           height: "100%",
           playerVars: { playsinline: 1, rel: 0 },
           events: {
             onReady: () => {
+              // YouTube からの知らせは iframe 経由で非同期に届くため、片付けのあとに呼ばれることがある。
+              // ここでタイマーを起動すると、片付けの clearInterval より後なので誰も止められない。
+              if (cancelled) {
+                return;
+              }
               readyRef.current = true;
               // 一時停止中にシークしたときも位置が変わるので、再生中に限らず読み続ける。
+              // playerRef ではなく、この effect で作った player を読む。開発時に画面が二重に作られても、
+              // 前の effect の処理が次のプレイヤーに触らないようにするため。
               timer = setInterval(() => {
-                const player = playerRef.current;
-                if (player === null) {
-                  return;
-                }
                 const ms = Math.round(player.getCurrentTime() * 1000);
                 if (ms !== lastMs) {
                   lastMs = ms;
@@ -146,9 +149,15 @@ export function YoutubePlayer({ videoId, onTimeChange, ref }: Props) {
                 }
               }, POLL_INTERVAL_MS);
             },
-            onError: (event) => setError(describePlayerError(event.data)),
+            onError: (event) => {
+              // onReady と同じ理由で、片付けたあとのプレイヤーのエラーは、今の画面に出さない。
+              if (!cancelled) {
+                setError(describePlayerError(event.data));
+              }
+            },
           },
         });
+        playerRef.current = player;
       })
       .catch(() => {
         if (!cancelled) {
