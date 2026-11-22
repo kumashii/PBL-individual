@@ -1,0 +1,87 @@
+# PR を出したら、バックエンドの自動テストとフロントエンドの型チェック・ビルドを自動で走らせる（issue #41）。
+# デプロイはしない（dev → stg、main → 本番の自動デプロイは #7 の範囲）。
+# リポジトリは非公開なので、GitHub の無料枠（Free プランで月 2,000 分）の中で使う。
+# 本物の秘密（Neon Auth の値、Cookie の秘密）はここに置かない。テストはテスト用の鍵で JWT を作るので要らない。
+name: CI
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev]
+
+# 同じ PR に続けて push したら、古い実行は止める。無料枠を無駄に使わないため。
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: backend (pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      # docker-compose.yml と同じ PostgreSQL 16。テストはこの DB の名前に _test を付けた DB を自分で作る。
+      db:
+        image: postgres:16
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: subtitle_learning
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U app -d subtitle_learning"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://app:password@localhost:5432/subtitle_learning
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v6
+      # backend/Dockerfile と同じ版。
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+      - name: pytest
+        run: pytest
+
+  frontend:
+    name: frontend (tsc, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v6
+      # frontend/Dockerfile と同じ版。
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Type check
+        run: npx tsc --noEmit
+      # 型チェックだけでは見つからない誤り（サーバーとブラウザのコードの混ざりなど）を、ビルドで見つける。
+      # ログインの設定は必須なので、ダミーを渡す（ビルドでは Neon Auth につながない）。
+      - name: Build
+        run: npx next build
+        env:
+          NEON_AUTH_BASE_URL: https://auth.example.invalid/neondb/auth
+          NEON_AUTH_COOKIE_SECRET: ci-dummy-secret-not-used-for-real-login
+          NEXT_PUBLIC_API_BASE_URL: http://localhost:8000

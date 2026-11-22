@@ -172,6 +172,15 @@ docker compose exec backend pytest
 
 仕組みの詳細は `docs/design.md` の「16. テスト設計」を参照してください。
 
+### PR で自動で走るもの（CI）
+
+`dev` / `main` 向けの PR を出すと、GitHub Actions（`.github/workflows/ci.yml`）が次を自動で走らせ、結果を PR に出します。
+
+- バックエンド: `pytest`（PostgreSQL 16 を CI の中で立てます）
+- フロントエンド: 型チェック（`npx tsc --noEmit`）とビルド（`npx next build`）
+
+本物の秘密は使いません。ビルドにはダミーのログイン設定を渡しています。
+
 ## 停止
 
 ```bash
