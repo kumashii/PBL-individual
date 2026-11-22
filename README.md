@@ -70,9 +70,26 @@ curl -fsS http://localhost:8000/api/sources
 {"error":{"code":"INVALID_REQUEST","message":"表示名を入力してください。","details":{}}}
 ```
 
+字幕の取り込みと取得（API）:
+
+```bash
+# YouTube の URL から英語字幕を取り込む（動画 ID だけなら {"video_id":"jNQXAC9IVRw"}）
+curl -fsS -X POST http://localhost:8000/api/sources/youtube \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://www.youtube.com/watch?v=jNQXAC9IVRw"}'
+
+# 手元の .srt / .vtt（UTF-8、2MB まで）を取り込む
+curl -fsS -F file=@backend/tests/fixtures/sample.srt http://localhost:8000/api/sources/files
+
+# ソースと字幕を取得する（{source_id} は上の応答の id）
+curl -fsS http://localhost:8000/api/sources/{source_id}
+```
+
+取り込みに成功すると HTTP 201 で、保存したソースと `cue_count`（保存した字幕の行数）を返します。字幕が取れない動画は HTTP 422 `YOUTUBE_TRANSCRIPT_UNAVAILABLE`、対応していない形式は HTTP 400 `UNSUPPORTED_SUBTITLE_FORMAT`、2MB を超えるファイルは HTTP 413 `FILE_TOO_LARGE` です。YouTube の字幕取得は非公式のライブラリを使うため、取れないときは字幕ファイルを使ってください。何度も続けて取得すると、YouTube に一時的に止められることがあります。
+
 ## マイグレーション
 
-`sources` テーブルは Alembic の最初のリビジョンで作ります。`docker compose up` では backend コンテナの起動時に適用されます。ボリュームを消してコンテナを作り直しても、同じマイグレーションで表が作られます。
+`sources` テーブルは Alembic の最初のリビジョン（`0001_sources`）、`subtitle_cues` テーブルは 2 つ目のリビジョン（`0002_subtitle_cues`）で作ります。`docker compose up` では backend コンテナの起動時に適用されます。ボリュームを消してコンテナを作り直しても、同じマイグレーションで表が作られます。
 
 起動中のコンテナに手動で適用する場合:
 
@@ -122,5 +139,6 @@ docker compose up --build
 
 ## この段階で入れていないもの
 
-- YouTube 字幕の取得、字幕ファイルの読み込み、学習画面、単語帳（FR-001 以降）。
-- トップページのフォームは表示名の保存と一覧だけです。字幕の中身は保存しません。
+- 字幕の取り込み（YouTube・ファイル）は API だけで、画面はまだありません（issue #24）。
+- 学習画面、単語帳（FR-003 以降）。
+- トップページのフォームは表示名の保存と一覧だけです。

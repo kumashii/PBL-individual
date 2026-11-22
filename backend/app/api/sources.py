@@ -1,19 +1,31 @@
 import logging
+import re
+import uuid
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, File, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.errors import ApiError
 from app.database import get_session
-from app.models import Source
-from app.schemas import SourceCreate, SourceList, SourceRead
+from app.models import Source, SubtitleCue
+from app.schemas import (
+    SourceCreate,
+    SourceDetail,
+    SourceImportResult,
+    SourceList,
+    SourceRead,
+    YoutubeSourceCreate,
+)
+from app.services import subtitle_parser, youtube_transcript
+from app.services.subtitle_parser import ParsedCue
 
 router = APIRouter()
 logger = logging.getLogger("sources")
 
 PROVISIONAL_SOURCE_TYPE = "file"
 TITLE_MAX_LENGTH = 500
+SUBTITLE_FILE_MAX_BYTES = 2 * 1024 * 1024
 
 
 def normalize_title(title: str) -> str:
@@ -53,3 +65,114 @@ def create_source(
     session.refresh(source)
     logger.info("source created: id=%s", source.id)
     return source
+
+
+# 字幕の取り込み（FR-001 / FR-002）と取得
+
+
+@router.post("/sources/youtube", status_code=201, response_model=SourceImportResult)
+def import_youtube_source(
+    payload: YoutubeSourceCreate,
+    session: Session = Depends(get_session),
+) -> SourceImportResult:
+    try:
+        video_id = youtube_transcript.normalize_video_id(payload.url, payload.video_id)
+    except youtube_transcript.InvalidYoutubeInput as exc:
+        raise ApiError(400, "INVALID_REQUEST", str(exc)) from exc
+
+    try:
+        cues = youtube_transcript.fetch_english_transcript(video_id)
+    except youtube_transcript.TranscriptUnavailable as exc:
+        raise ApiError(422, "YOUTUBE_TRANSCRIPT_UNAVAILABLE", str(exc)) from exc
+
+    title = youtube_transcript.fetch_video_title(video_id) or video_id
+    source = Source(
+        source_type="youtube",
+        title=title,
+        youtube_video_id=video_id,
+        language="en",
+    )
+    return _save_with_cues(session, source, cues)
+
+
+@router.post("/sources/files", status_code=201, response_model=SourceImportResult)
+def import_subtitle_file(
+    file: UploadFile = File(...),
+    session: Session = Depends(get_session),
+) -> SourceImportResult:
+    filename = _base_filename(file.filename)
+    try:
+        subtitle_parser.subtitle_format(filename)
+    except subtitle_parser.UnsupportedSubtitleFormat as exc:
+        raise ApiError(
+            400,
+            "UNSUPPORTED_SUBTITLE_FORMAT",
+            "対応していない形式です。.srt または .vtt のファイルを選んでください。",
+        ) from exc
+
+    data = file.file.read(SUBTITLE_FILE_MAX_BYTES + 1)
+    if len(data) > SUBTITLE_FILE_MAX_BYTES:
+        raise ApiError(
+            413,
+            "FILE_TOO_LARGE",
+            "ファイルが大きすぎます。2MB 以下のファイルを選んでください。",
+        )
+
+    try:
+        cues = subtitle_parser.parse_subtitle_file(filename, data)
+    except subtitle_parser.SubtitleParseError as exc:
+        raise ApiError(400, "INVALID_REQUEST", str(exc)) from exc
+
+    source = Source(
+        source_type="file",
+        title=filename,
+        original_filename=filename,
+        language="en",
+    )
+    return _save_with_cues(session, source, cues)
+
+
+@router.get("/sources/{source_id}", response_model=SourceDetail)
+def get_source(
+    source_id: uuid.UUID,
+    session: Session = Depends(get_session),
+) -> SourceDetail:
+    source = session.get(Source, source_id)
+    if source is None:
+        raise ApiError(404, "NOT_FOUND", "指定されたソースが見つかりません。")
+    return SourceDetail.model_validate(source)
+
+
+def _save_with_cues(
+    session: Session,
+    source: Source,
+    cues: list[ParsedCue],
+) -> SourceImportResult:
+    source.cues = [
+        SubtitleCue(
+            cue_index=index,
+            start_ms=cue.start_ms,
+            end_ms=cue.end_ms,
+            text=cue.text,
+        )
+        for index, cue in enumerate(cues)
+    ]
+    session.add(source)
+    session.commit()
+    session.refresh(source)
+    logger.info(
+        "source imported: id=%s source_type=%s cue_count=%d",
+        source.id,
+        source.source_type,
+        len(cues),
+    )
+    return SourceImportResult(
+        **SourceRead.model_validate(source).model_dump(),
+        cue_count=len(cues),
+    )
+
+
+def _base_filename(raw: str | None) -> str:
+    """パスの部分を除いたファイル名。長すぎる場合は列の長さに切る。"""
+    name = re.split(r"[\\/]", raw or "")[-1].strip()
+    return name[:TITLE_MAX_LENGTH]

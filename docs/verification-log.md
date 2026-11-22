@@ -138,3 +138,44 @@ PostgreSQL は `source_type IN ('youtube', 'file')` を `= ANY (ARRAY[...])` と
 
 - pytest の実行時に `StarletteDeprecationWarning: Using httpx with starlette.testclient is deprecated; install httpx2 instead.` が 1 件出る。テストは成功する。issue #19 が `httpx` を指定しているため、この PR では `httpx` のままにした。`httpx2` に替えるかは別途判断する。
 - この確認をした Mac では、別のプロジェクトのコンテナが 3000・8000・5432 番ポートを使っていた。`POSTGRES_PORT=55432 BACKEND_PORT=18000 FRONTEND_PORT=13000` を付けて起動した。ファイルは変えておらず、アプリの不具合ではない。
+
+## 2026-11-21 字幕の取り込み API（issue #23、`feature/23-subtitle-import-api`）
+
+`dev` から切ったブランチで、`subtitle_cues` のマイグレーションと、字幕の取り込み・取得の API を確認した。画面は issue #24 で作るため、ここでは API を `curl` で呼んで確認した。
+
+### 確認内容
+
+- `docker compose up -d --build --wait` で起動し、backend の起動ログに `Running upgrade 0001_sources -> 0002_subtitle_cues` が出る
+- `docker compose exec backend pytest` がすべて成功する
+- 本物の YouTube から英語字幕を取り込める（YouTube への接続は 3 回に抑えた）
+- `.srt` / `.vtt` を取り込め、`GET /api/sources/{id}` で字幕が返る
+- エラーが設計書の形式で返る
+- マイグレーションを戻して、もう一度当てられる
+
+### 結果
+
+成功。
+
+| 確認 | 結果 |
+|------|------|
+| `docker compose exec backend pytest` | `88 passed, 1 warning`（内訳: health 2、sources 12、取り込み API 22、パーサ 19、YouTube サービス 33） |
+| わざとバグを入れたときにテストが失敗するか | 字幕の優先順を逆にすると 2 件、DB の `ON DELETE CASCADE` を外すと 1 件が失敗した。元に戻して成功 |
+| レビューを受けて追加した URL のテスト（`/v/ID`、`music.youtube.com`） | 2 件とも成功。プログラムから両方への対応を外すと、この 2 件が失敗した。元に戻して 88 件成功 |
+| `POST /api/sources/youtube` `{"url":"https://www.youtube.com/watch?v=jNQXAC9IVRw"}` | HTTP 201。`title` は oEmbed の `Me at the zoo`、`cue_count` は 6 |
+| `{"url":"https://youtu.be/dQw4w9WgXcQ"}`（人が付けた字幕と自動生成の字幕の両方がある動画） | HTTP 201。`cue_count` は 61。ログは `language=en generated=False` で、人が付けた字幕を選んだ |
+| 存在しない動画 `{"video_id":"AAAAAAAAAAA"}` | HTTP 422 `YOUTUBE_TRANSCRIPT_UNAVAILABLE`、「動画が見つかりません。…」 |
+| YouTube 以外の URL `{"url":"https://example.com/x"}` | HTTP 400 `INVALID_REQUEST`。YouTube には接続しない |
+| `POST /api/sources/files`（`backend/tests/fixtures/sample.srt`、`sample.vtt`） | どちらも HTTP 201、`cue_count` は 3。`title` と `original_filename` はファイル名 |
+| `GET /api/sources/{id}`（sample.srt） | HTTP 200。`cues` は `cue_index` 順に 3 件。タグと `&amp;` は取り除かれている |
+| `.txt` のファイル | HTTP 400 `UNSUPPORTED_SUBTITLE_FORMAT` |
+| 存在しない ID の `GET /api/sources/{id}` | HTTP 404 `NOT_FOUND` |
+| 2MB 弱（2,096,962 バイト、23,811 行）の `.srt` | HTTP 201、約 1.8 秒 |
+| `\d subtitle_cues` | 列は設計書 2.2 のとおり。主キー、`(source_id, cue_index)` の一意制約、`end_ms >= start_ms`、`sources(id)` への `ON DELETE CASCADE`、`(source_id, start_ms)` のインデックス |
+| `alembic downgrade 0001_sources` のあと `alembic upgrade head` | `0002_subtitle_cues (head)` に戻る |
+
+### 既知の問題
+
+- pytest の実行時に、PR #20 と同じ `StarletteDeprecationWarning`（`httpx2` を勧める警告）が 1 件出る。テストは成功する。
+- 2MB の上限は、ファイルを読むときに確かめている。アップロードの本文そのものの大きさは制限していない（Starlette が一時ファイルに受け取る）。
+- 確認で取り込んだ 5 件のソース（`Me at the zoo`、`Rick Astley - …`、`sample.srt`、`sample.vtt`、`big.srt`）は、手元の開発用 DB に残っている。最後にマイグレーションを戻して当て直したため、これらの字幕の行は消えている。不要なら `docker compose down -v` で DB ごと作り直せる。
+- この確認をした Mac では、別のプロジェクトのコンテナが 3000・8000・5432 番ポートを使っていた。`POSTGRES_PORT=55432 BACKEND_PORT=18000 FRONTEND_PORT=13000` を付けて起動した。
