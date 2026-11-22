@@ -9,13 +9,13 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import Source, SubtitleCue, VocabularyItem
+from app.models import Source, SubtitleCue, User, VocabularyItem
 from app.services import vocabulary
 
 
 @pytest.fixture
-def source_with_cues(db_session: Session) -> Source:
-    source = Source(source_type="file", title="sample.srt", original_filename="sample.srt")
+def source_with_cues(db_session: Session, user: User) -> Source:
+    source = Source(user_id=user.id, source_type="file", title="sample.srt", original_filename="sample.srt")
     source.cues = [
         SubtitleCue(cue_index=0, start_ms=1200, end_ms=3400, text="Hello, how are you?"),
         SubtitleCue(cue_index=1, start_ms=4000, end_ms=6500, text="Hello again."),
@@ -149,9 +149,9 @@ def test_create_vocabulary_item_rejects_unknown_source(client: TestClient) -> No
 
 
 def test_create_vocabulary_item_rejects_cue_of_other_source(
-    client: TestClient, db_session: Session, source_with_cues: Source
+    client: TestClient, db_session: Session, source_with_cues: Source, user: User
 ) -> None:
-    other = Source(source_type="file", title="other.srt", original_filename="other.srt")
+    other = Source(user_id=user.id, source_type="file", title="other.srt", original_filename="other.srt")
     db_session.add(other)
     db_session.commit()
 
@@ -171,11 +171,11 @@ def test_list_vocabulary_returns_empty_items(client: TestClient) -> None:
     assert response.json() == {"items": []}
 
 
-def test_list_vocabulary_returns_newest_first(client: TestClient, db_session: Session) -> None:
+def test_list_vocabulary_returns_newest_first(client: TestClient, db_session: Session, user: User) -> None:
     # 1 つのトランザクションでは now() が同じになるので、保存日時をずらして直接入れる。入れる順番も混ぜる。
     base = datetime(2026, 11, 22, 10, 0, tzinfo=timezone.utc)
     for word, minutes in [("second", 1), ("third", 2), ("first", 0)]:
-        db_session.add(VocabularyItem(word=word, created_at=base + timedelta(minutes=minutes)))
+        db_session.add(VocabularyItem(user_id=user.id, word=word, created_at=base + timedelta(minutes=minutes)))
     db_session.commit()
 
     response = client.get("/api/vocabulary")
@@ -231,19 +231,21 @@ def test_deleting_source_keeps_vocabulary_item(
     assert item.source_sentence == "Hello, how are you?"
 
 
-def test_unique_word_and_cue_is_enforced_by_database(db_session: Session, source_with_cues: Source) -> None:
+def test_unique_word_and_cue_is_enforced_by_database(
+    db_session: Session, source_with_cues: Source, user: User
+) -> None:
     cue_id = source_with_cues.cues[0].id
-    db_session.add(VocabularyItem(word="hello", cue_id=cue_id))
+    db_session.add(VocabularyItem(user_id=user.id, word="hello", cue_id=cue_id))
     db_session.commit()
 
-    db_session.add(VocabularyItem(word="hello", cue_id=cue_id))
+    db_session.add(VocabularyItem(user_id=user.id, word="hello", cue_id=cue_id))
     with pytest.raises(IntegrityError):
         db_session.commit()
     db_session.rollback()
 
 
-def test_same_word_without_cue_can_be_saved_twice(db_session: Session) -> None:
-    db_session.add_all([VocabularyItem(word="hello"), VocabularyItem(word="hello")])
+def test_same_word_without_cue_can_be_saved_twice(db_session: Session, user: User) -> None:
+    db_session.add_all([VocabularyItem(user_id=user.id, word="hello"), VocabularyItem(user_id=user.id, word="hello")])
     db_session.commit()
 
     assert len(db_session.scalars(select(VocabularyItem)).all()) == 2
@@ -256,6 +258,7 @@ def _save(db_session: Session, source: Source, word: str = "hello") -> vocabular
     cue = source.cues[0]
     return vocabulary.save_item(
         db_session,
+        user_id=source.user_id,
         word=word,
         definition="名詞: A greeting.",
         pronunciation=None,
@@ -294,11 +297,13 @@ def test_save_item_returns_existing_when_unique_constraint_hits(
     real_find_same = vocabulary._find_same
     calls: list[str] = []
 
-    def find_same_first_misses(session: Session, word: str, cue_id: uuid.UUID | None) -> VocabularyItem | None:
+    def find_same_first_misses(
+        session: Session, user_id: uuid.UUID, word: str, cue_id: uuid.UUID | None
+    ) -> VocabularyItem | None:
         calls.append(word)
         if len(calls) == 1:
             return None
-        return real_find_same(session, word, cue_id)
+        return real_find_same(session, user_id, word, cue_id)
 
     monkeypatch.setattr(vocabulary, "_find_same", find_same_first_misses)
 
@@ -312,10 +317,11 @@ def test_save_item_returns_existing_when_unique_constraint_hits(
     assert len(db_session.scalars(select(VocabularyItem)).all()) == 1
 
 
-def test_save_item_rejects_invalid_word(db_session: Session) -> None:
+def test_save_item_rejects_invalid_word(db_session: Session, user: User) -> None:
     with pytest.raises(vocabulary.InvalidVocabularyInput):
         vocabulary.save_item(
             db_session,
+            user_id=user.id,
             word="123",
             definition=None,
             pronunciation=None,
@@ -325,5 +331,5 @@ def test_save_item_rejects_invalid_word(db_session: Session) -> None:
         )
 
 
-def test_delete_item_returns_false_when_missing(db_session: Session) -> None:
-    assert vocabulary.delete_item(db_session, uuid.uuid4()) is False
+def test_delete_item_returns_false_when_missing(db_session: Session, user: User) -> None:
+    assert vocabulary.delete_item(db_session, user.id, uuid.uuid4()) is False

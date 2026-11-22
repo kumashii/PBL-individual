@@ -32,6 +32,7 @@ def configure_logging(level_name: str) -> None:
         "youtube_transcript",
         "dictionary",
         "vocabulary",
+        "auth",
     ):
         named = logging.getLogger(name)
         named.handlers.clear()
@@ -56,7 +57,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=[settings.frontend_origin],
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
-    allow_headers=["*"],
+    # API へは Cookie を送らず、Authorization: Bearer だけで通行証を渡す。allow_credentials は付けない（issue #37）。
+    allow_headers=["Authorization", "Content-Type"],
 )
 app.include_router(health_router, prefix="/api")
 app.include_router(sources_router, prefix="/api")

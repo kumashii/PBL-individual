@@ -26,7 +26,7 @@ flowchart TB
 ### 1.2 稼働環境と構成
 
 - **ローカル開発（正とする構成）**: Docker Compose でフロントエンド、バックエンド、PostgreSQL の3コンテナを起動する。接続情報は `.env` で管理する。
-- **公開環境**: インターネット上への公開予定は未確定（要件定義書 TBD-005）。公開しない場合、本節のローカル構成のみを対象とする。公開する場合のホスティング先・HTTPS・認証は、確定後に追記する。
+- **公開環境**: stg は、画面を Vercel、API を Render に置いて公開している（HTTPS）。公開しているので、ログインを必須とする（6.1）。本番として広く公開するかは未確定（要件定義書 TBD-005）で、決まったら構成を追記する。
 - **データベース**: PostgreSQL を採用する（2026-11-21 確定）。
 
 ### 1.3 データ更新方針
@@ -39,17 +39,27 @@ flowchart TB
 
 ## 2. データベース設計
 
-ログイン機能（FR-009）は未確定のため、MVP では単一利用者を前提とし、`users` テーブルは置かない。FR-009 が必要になった場合は、`vocabulary_items` 等に `user_id` を追加する。
+ログイン（FR-009、issue #37）に合わせて `users` テーブルを置き、`sources` と `vocabulary_items` に持ち主の `user_id` を持たせる。パスワードは持たない（Neon Auth に任せる）。
 
 ### 2.1 ER図
 
 ```mermaid
 erDiagram
+    users ||--o{ sources : "取り込む"
+    users ||--o{ vocabulary_items : "保存する"
     sources ||--o{ subtitle_cues : "字幕の行を持つ"
     sources |o--o{ vocabulary_items : "出典の動画"
     subtitle_cues |o--o{ vocabulary_items : "出典のセリフ"
+    users {
+        UUID id PK
+        VARCHAR auth_user_id UK
+        VARCHAR email
+        VARCHAR name
+        TIMESTAMPTZ created_at
+    }
     sources {
         UUID id PK
+        UUID user_id FK
         VARCHAR source_type
         VARCHAR title
         VARCHAR youtube_video_id
@@ -68,6 +78,7 @@ erDiagram
     }
     vocabulary_items {
         UUID id PK
+        UUID user_id FK
         VARCHAR word
         TEXT definition
         VARCHAR pronunciation
@@ -91,9 +102,10 @@ erDiagram
     }
 ```
 
-- `sources`: 学習対象（YouTube 動画、またはアップロードした字幕ファイル）
+- `users`: アプリの利用者。パスワードは持たず、Neon Auth の利用者 ID（JWT の `sub`）でひもづける（FR-009）
+- `sources`: 学習対象（YouTube 動画、またはアップロードした字幕ファイル）。取り込んだ人のもの
 - `subtitle_cues`: 1行分の字幕（開始・終了時刻と本文）
-- `vocabulary_items`: 単語帳の1件（単語 + 出典のセリフ）
+- `vocabulary_items`: 単語帳の1件（単語 + 出典のセリフ）。保存した人のもの
 - `grammar_explanation_cache`: 文法解説のキャッシュ（FR-011。同じセリフで無料枠を二度使わない）
 - `ai_usage_daily`: 日ごとの AI 使用回数（FR-012）
 
@@ -103,11 +115,30 @@ erDiagram
 
 ### 2.2 テーブル定義
 
+#### users テーブル（FR-009）
+
+| カラム名 | 型 | NULL | デフォルト | 説明 |
+|---------|------|------|-----------|------|
+| id | UUID | NO | gen_random_uuid() | 主キー |
+| auth_user_id | VARCHAR(255) | NO | - | Neon Auth の利用者 ID（JWT の `sub`） |
+| email | VARCHAR(320) | YES | NULL | 表示用。JWT の `email` |
+| name | VARCHAR(200) | YES | NULL | 表示用。JWT の `name` |
+| created_at | TIMESTAMPTZ | NO | now() | 作成日時 |
+
+**制約**:
+
+- UNIQUE (`auth_user_id`)
+
+パスワードの列は置かない。ログインと通行証の発行は Neon Auth に任せる（6.1）。初めて正当な JWT が来たときに行を作り、`email` と `name` はログインのたびに JWT の値に合わせる（正は Neon Auth の側）。Neon が管理する `neon_auth` スキーマは、アプリのマイグレーションで触らない。
+
+マイグレーション（リビジョン `0004_users`）でこの表を作り、`sources` と `vocabulary_items` に `user_id` を足す。制約名は `uq_users_auth_user_id`。ログイン前に保存したデータは誰の分かわからないので、このマイグレーションで `sources`（字幕も一緒に）と `vocabulary_items` を削除してから、`user_id` を NOT NULL にする。
+
 #### sources テーブル
 
 | カラム名 | 型 | NULL | デフォルト | 説明 |
 |---------|------|------|-----------|------|
 | id | UUID | NO | gen_random_uuid() | 主キー |
+| user_id | UUID | NO | - | 取り込んだ人（users.id）。0004 で追加 |
 | source_type | VARCHAR(20) | NO | - | `youtube` または `file` |
 | title | VARCHAR(500) | YES | NULL | 表示名（動画タイトル、またはファイル名） |
 | youtube_video_id | VARCHAR(32) | YES | NULL | YouTube の動画ID（`source_type=youtube` のとき必須） |
@@ -120,12 +151,14 @@ erDiagram
 - `source_type` は `youtube` / `file` のいずれか
 - `source_type=youtube` のとき `youtube_video_id` は NOT NULL
 - `youtube_video_id` にはインデックスを張る
+- FOREIGN KEY (`user_id`) REFERENCES `users(id)` ON DELETE CASCADE（`fk_sources_user_id_users`）
 
 **インデックス**:
 
 - PRIMARY KEY (`id`)
 - INDEX (`youtube_video_id`)
 - INDEX (`created_at`)
+- INDEX (`user_id`, `created_at`)（`ix_sources_user_id_created_at`。その人の一覧を新しい順に出すため）
 
 最初のマイグレーション（リビジョン `0001_sources`）でこの表を作る。`subtitle_cues` 以降の表は、対応する機能のマイグレーションで追加する。
 
@@ -159,6 +192,7 @@ erDiagram
 | カラム名 | 型 | NULL | デフォルト | 説明 |
 |---------|------|------|-----------|------|
 | id | UUID | NO | gen_random_uuid() | 主キー |
+| user_id | UUID | NO | - | 保存した人（users.id）。0004 で追加 |
 | word | VARCHAR(200) | NO | - | 保存した単語 |
 | definition | TEXT | YES | NULL | 意味（取得できた場合） |
 | pronunciation | VARCHAR(200) | YES | NULL | 発音（取得できた場合） |
@@ -171,13 +205,15 @@ erDiagram
 
 - FOREIGN KEY (`source_id`) REFERENCES `sources(id)` ON DELETE SET NULL
 - FOREIGN KEY (`cue_id`) REFERENCES `subtitle_cues(id)` ON DELETE SET NULL
-- UNIQUE (`word`, `cue_id`)。同じ字幕行の同じ単語を二重に保存しない。`cue_id` が NULL の行どうしは重複とみなさない（PostgreSQL の一意制約の扱い）
+- FOREIGN KEY (`user_id`) REFERENCES `users(id)` ON DELETE CASCADE（`fk_vocabulary_items_user_id_users`）
+- UNIQUE (`user_id`, `word`, `cue_id`)（`uq_vocabulary_items_user_id_word_cue_id`。0004 で `uq_vocabulary_items_word_cue_id` から作り直した）。同じ人が同じ字幕行の同じ単語を二重に保存しない。`cue_id` が NULL の行どうしは重複とみなさない（PostgreSQL の一意制約の扱い）
 
 **インデックス**:
 
 - PRIMARY KEY (`id`)
 - INDEX (`created_at`)
 - INDEX (`word`)
+- INDEX (`user_id`, `created_at`)（`ix_vocabulary_items_user_id_created_at`）
 
 マイグレーション（リビジョン `0003_vocabulary_items`）でこの表を作る。制約名は `fk_vocabulary_items_source_id_sources`、`fk_vocabulary_items_cue_id_subtitle_cues`、`uq_vocabulary_items_word_cue_id`、インデックス名は `ix_vocabulary_items_created_at`、`ix_vocabulary_items_word` とする。`word` は辞書で引くときと同じ形（3.5。小文字、前後の記号なし）で保存する。`definition` には、ポップアップに出した品詞ごとの語釈を、品詞ごとに 1 行（`名詞: 語釈1 / 語釈2`）にして改行でつないで保存する。
 
@@ -222,7 +258,16 @@ erDiagram
 
 ## 3. API設計
 
-バックエンドは FastAPI をポート 8000 で公開する。フロントエンドからの呼び出しは `/api` 配下に統一する。認証は MVP では設けない（TBD-002）。
+バックエンドは FastAPI をポート 8000 で公開する。フロントエンドからの呼び出しは `/api` 配下に統一する。
+
+`GET /api/health` を除く API は、ログインが要る（FR-009、6.1）。`Authorization: Bearer <JWT>` が無い・正しくないときは `UNAUTHORIZED`（401）。ソースと単語帳は、ログイン中の人の分だけを扱う。他人のソース・単語を ID で指定したときは、無いときと同じ `NOT_FOUND`（404）にする（403 にすると、その ID があることが伝わるため）。単語帳の出典（`source_id` / `cue_id`）に他人のものを指定したときも、無いときと同じ `INVALID_REQUEST`（400）にする。
+
+| API | ログイン |
+|-----|---------|
+| `GET /api/health` | 不要（Render のヘルスチェック用） |
+| `GET` / `POST /api/sources`、`POST /api/sources/youtube`、`POST /api/sources/files`、`GET /api/sources/{source_id}` | 必要。本人の分だけ |
+| `GET /api/dictionary` | 必要（ログインなしだと外部辞書へのただ乗りの窓口になるため） |
+| `GET` / `POST /api/vocabulary`、`DELETE /api/vocabulary/{item_id}` | 必要。本人の分だけ |
 
 エラー時の形式は「7. エラーハンドリング」に従う。
 
@@ -615,6 +660,7 @@ Response:
 | モジュール | 責務 |
 |------------|------|
 | `app.main` | FastAPI アプリケーションの初期化、CORS、ルータ登録 |
+| `app.api.deps` | 入口で共通に使う依存。`current_user` が `Authorization: Bearer` の JWT を確かめ、ログイン中の利用者を返す（初めての人は `users` に作って確定する） |
 | `app.api.sources` | ソースのエンドポイント。仮の作成と一覧、YouTube 字幕の取り込み、字幕ファイルの取り込み、ソースの取得 |
 | `app.api.dictionary` | 単語の意味取得エンドポイント |
 | `app.api.vocabulary` | 単語帳の作成・一覧・削除エンドポイント |
@@ -626,11 +672,13 @@ Response:
 | `app.services.sentence_cues` | 字幕の行を一文ずつにまとめ直し、時刻を引き継ぐ（YouTube の字幕の取り込みで使う） |
 | `app.services.dictionary` | 語の整形、外部辞書APIの呼び出しと内部形式への正規化、英和辞書と合わせて 1 つの結果にする |
 | `app.services.ejdict` | 同梱の英和辞書 EJDict（`app/data/ejdict.tsv.gz`）の読み込みと、日本語の意味の取り出し |
+| `app.services.auth` | Neon Auth の JWT の確認（EdDSA、`iss` / `aud`、期限、JWKS のキャッシュ）と、`sub` での `users` のひもづけ |
+| `app.services.sources` | ソースの一覧と取得（持ち主の分だけ。他人の分は無いときと同じ扱い） |
 | `app.services.vocabulary` | 単語帳の保存（単語の整形、出典の確認、二重保存の判定）・一覧・削除。commit はせず、入口の `app.api.vocabulary` が確定する |
 | `app.services.katakana` | CMUdict の読み込みと ARPAbet からカタカナへの変換（FR-010 実装時） |
 | `app.services.grammar` | 文法解説の生成（Groq 等）とキャッシュ参照（FR-011 実装時） |
 | `app.services.ai_usage` | 日次の使用回数の取得・加算と上限判定（FR-012 実装時） |
-| `app.models` | SQLAlchemy モデル。現時点は sources、subtitle_cues、vocabulary_items。FR-011 / FR-012 の cache / usage はそれぞれの実装時に追加する |
+| `app.models` | SQLAlchemy モデル。現時点は users、sources、subtitle_cues、vocabulary_items。FR-011 / FR-012 の cache / usage はそれぞれの実装時に追加する |
 | `app.schemas` | リクエスト / レスポンスの Pydantic スキーマ。現時点は sources の仮作成・一覧・取り込み・取得、辞書の応答、単語帳の保存・一覧・削除 |
 | `app.database` | DB セッションと接続 |
 | `app.config` | 環境変数から設定を読み込む |
@@ -649,8 +697,13 @@ Response:
 | `app/study/[sourceId]/page` | 学習画面。URL の `sourceId` を `StudyView` に渡す |
 | `components/StudyView` | 学習画面の状態（字幕の読み込み、再生位置、今の行、調べている単語）を持ち、プレイヤー・字幕一覧・単語ポップアップをつなぐ。ファイルの字幕ではプレイヤーを出さない |
 | `app/layout` | 全画面共通の外枠。`VocabularyProvider` と `AppHeader` を置く |
+| `proxy.ts` | ログインしていなければ、どの画面もログイン画面（`/auth/sign-in`）へ移す（Next.js 16 の proxy。Neon Auth の `auth.middleware`）。`/api/auth`、`/auth/sign-in`、`/auth/sign-up` はログインなしで開ける |
+| `app/api/auth/[...path]/route` | ログイン・登録・ログアウトの要求を Neon Auth へ中継する。ログインの Cookie はこの画面の住所に置く |
+| `app/auth/sign-in/page`、`app/auth/sign-up/page` | ログイン画面と登録画面。`AuthForm` を置く。ログイン中に開いたら、トップへ移す（`redirectIfSignedIn`。戻るボタンでブラウザが前の画面を出したときは読み直して同じ確認をする） |
+| `components/AuthForm` | メールアドレスとパスワードで、ログイン・登録する。登録の名前はメールアドレスの `@` より前を使う。Neon Auth は登録と同時にログインさせるが、登録のあとはいったんログアウトし、ログイン画面に「登録しました」と出してログインしてもらう（オーナーの判断、2026-11-23） |
+| `lib/auth/server`、`lib/auth/client` | Neon Auth のサーバー側とブラウザ側の設定。`getAccessToken` が API に渡す JWT を返す |
 | `app/vocabulary/page` | 単語帳画面。`VocabularyList` を置く |
-| `components/AppHeader` | 全画面共通のヘッダー。アプリ名、トップと単語帳へのリンク、保存済みの単語数 |
+| `components/AppHeader` | 全画面共通のヘッダー。アプリ名、トップと単語帳へのリンク、保存済みの単語数、ログイン中のメールアドレスとログアウト。ログインしていない間はアプリ名だけ |
 | `components/VocabularyProvider` | 単語帳の一覧を画面をまたいで 1 か所で持ち、保存・削除のあとに取り直す。ヘッダーの件数、学習画面の「保存済み」、単語帳画面が同じ一覧を見る |
 | `components/VocabularyList` | 単語帳の一覧、出典の学習画面を開く、削除 |
 | `components/YoutubePlayer` | YouTube IFrame Player のラップ。再生位置の通知とシーク |
@@ -793,9 +846,21 @@ Response:
 
 ### 6.1 認証・認可
 
-- MVP では認証を設けない（単一利用者、ローカル利用を前提とする）
-- FR-009 / TBD-002 が「必要」となった場合に、認証方式とユーザー単位の分離を追記する
-- 公開（TBD-005）する場合は、認証なしのままインターネットに出さない
+ログインは Neon Auth（Managed Better Auth。Free プランで 60,000 MAU まで、カード不要）に任せる（FR-009、TBD-002 は 2026-11-22 に「必要」と確定）。アプリはパスワードを持たない。
+
+- **画面（Next.js）**: `@neon/auth` でログインする。ログインの Cookie は画面の住所（`/api/auth/[...path]`）に置く。ログインしていなければ、`proxy.ts` がどの画面もログイン画面へ移す。ログイン方法はメールアドレスとパスワード
+- **画面から API へ**: 画面と API は住所が違うので、Cookie ではなく JWT を `Authorization: Bearer <JWT>` で渡す。JWT は画面のサーバーの `/api/auth/token` を `fetch` で直接呼んで取る（同じ住所なのでログインの Cookie が付く）。`authClient.getSession()` の `data.session.token` は、Cookie のキャッシュから返るときは JWT ではなくセッション ID になるので使わない。`authClient.token()` も、SDK が `/token` をセッションの取得とみなし、キャッシュがあると JWT の無いセッション情報を返すので使わない（どちらも手元の検証で確認、`@neon/auth` 0.8.2）。期限は 15 分で、画面は期限の 1 分前まで手元の JWT を使い回し、それより近ければ取り直す。API が 401 を返したら、JWT を取り直して 1 回だけ送り直し、それでも 401 ならログイン画面へ移す
+- **API（FastAPI）**: `app.api.deps.current_user`（Depends）が JWT を確かめる
+  - 公開鍵は `<NEON_AUTH_BASE_URL>/.well-known/jwks.json`。プロセスの中で 1 時間キャッシュし、知らない `kid` が来たら取り直す。取りに行く待ち時間は 5 秒
+  - アルゴリズムは EdDSA（Ed25519）だけを受け付ける
+  - `iss` と `aud` は Auth URL の origin（パスを除いた部分。例: `https://ep-xxx.neonauth.us-east-1.aws.neon.tech`）。`exp`・`iss`・`aud`・`sub` は必須
+  - 通行証が無い・`Bearer` 以外の書き方・形が違う・改ざん・別の鍵の署名・期限切れ・発行元違い・公開鍵を取れない、はすべて `UNAUTHORIZED`（401）。理由は利用者に見せず、ログ（WARNING）にだけ残す
+  - 初めて正当な JWT が来たとき、`sub` をキーに `users` へ行を作る。同時に 2 つ届いても、一意制約とセーブポイントで 1 行にする
+- **他人のデータ**: ソースと単語帳は `user_id` で本人の分だけにする。他人の ID は 404（3 章）
+- **開発用のログイン省略は置かない**（2026-11-23 にオーナーが決定）。手元でも本物の Neon Auth でログインする（`localhost` は Neon Auth が最初から許可している）。pytest はテスト用の Ed25519 の鍵で JWT を作る（16.4）
+- **起動の拒否**: `APP_ENV` が `stg` / `prod` なのに `NEON_AUTH_BASE_URL` が無いと、設定の読み込みで止まり、API は起動しない。誰もログインできないまま公開しないため
+- **Neon 側の設定（オーナー / Edgar が行う）**: Auth の有効化、Trusted domain（stg は `https://pbl-individual-stg.vercel.app`）、メールとパスワードでのログイン。メール確認は今は無し（Neon の初期設定）。設定と環境変数の値はリポジトリに書かない
+- stg の入り口の合言葉は、この節の対象外（別の層。必要なら別 issue）
 
 ### 6.2 入力バリデーション
 
@@ -808,13 +873,15 @@ Response:
 
 - 許可オリジンはフロントエンドの URL のみとする（ローカルでは `http://localhost:3000`）
 - 許可メソッド: `GET`, `POST`, `DELETE`, `OPTIONS`
-- 資格情報の扱いが必要になった場合（FR-009 導入時）に再定義する
+- 許可ヘッダー: `Authorization`, `Content-Type`
+- API へは Cookie を送らず、JWT を `Authorization` ヘッダーで渡すので、`allow_credentials` は付けない（FR-009）
 
 ### 6.4 環境変数管理
 
 - `.env` で管理し、`.gitignore` に `.env` を含める
 - リポジトリには `.env.example` のみを置く
-- 公開する場合の秘密情報の置き方は、TBD-005 確定後に追記する
+- stg の秘密情報は、Vercel と Render の環境変数に置く。本番として公開する場合の置き方は、TBD-005 が決まったら追記する
+- Neon Auth の値（`NEON_AUTH_BASE_URL`、`NEON_AUTH_COOKIE_SECRET`）は、手元では `.env`、stg / 本番では Vercel と Render の環境変数に置く。`NEON_AUTH_COOKIE_SECRET` は秘密なので、会話やリポジトリに書かない
 
 ---
 
@@ -837,6 +904,7 @@ Response:
 | コード | 説明 | HTTPステータス |
 |--------|------|---------------|
 | INVALID_REQUEST | 不正なリクエスト | 400 |
+| UNAUTHORIZED | ログインしていない、または通行証（JWT）が正しくない（6.1）。message は「ログインしてください。」 | 401 |
 | UNSUPPORTED_SUBTITLE_FORMAT | 対応していない字幕形式 | 400 |
 | FILE_TOO_LARGE | アップロードサイズが上限を超えている | 413 |
 | NOT_FOUND | リソースが見つからない | 404 |
@@ -961,6 +1029,9 @@ Response:
 | GROQ_MODEL | 文法解説に使うモデル名 | gpt-oss-120b |
 | GROQ_DAILY_REQUEST_LIMIT | 1 日あたりの AI リクエスト上限 | 1000 |
 | LOG_LEVEL | ログレベル | INFO |
+| APP_ENV | 動いている環境。`local` / `test` / `stg` / `prod`。`stg` / `prod` では `NEON_AUTH_BASE_URL` が無いと API が起動しない | local |
+| NEON_AUTH_BASE_URL | Neon Auth の Auth URL。画面（ログイン）と API（JWT の確認）の両方で使う | https://ep-xxxx.neonauth.us-east-1.aws.neon.tech/neondb/auth |
+| NEON_AUTH_COOKIE_SECRET | 画面がログインの Cookie に署名する秘密。32 文字以上。画面だけで使う | （実値は `.env` と Vercel のみ。`openssl rand -base64 32` で作る） |
 
 ### 11.2 設定ファイル
 
@@ -996,13 +1067,19 @@ PBL-individual/
 │       ├── app/
 │       │   ├── page.tsx
 │       │   ├── layout.tsx
+│       │   ├── api/auth/[...path]/route.ts
+│       │   ├── auth/
+│       │   │   ├── sign-in/page.tsx
+│       │   │   └── sign-up/page.tsx
 │       │   ├── study/
 │       │   │   └── [sourceId]/
 │       │   │       └── page.tsx
 │       │   └── vocabulary/
 │       │       └── page.tsx
+│       ├── proxy.ts
 │       ├── components/
 │       │   ├── AppHeader.tsx
+│       │   ├── AuthForm.tsx
 │       │   ├── VocabularyProvider.tsx
 │       │   ├── VocabularyList.tsx
 │       │   ├── SourceImportPanel.tsx
@@ -1030,7 +1107,8 @@ PBL-individual/
     │   └── versions/
     │       ├── 0001_sources_create_sources_table.py
     │       ├── 0002_subtitle_cues_create_subtitle_cues_table.py
-    │       └── 0003_vocabulary_items_create_vocabulary_items_table.py
+    │       ├── 0003_vocabulary_items_create_vocabulary_items_table.py
+    │       └── 0004_users_add_users_and_owner_columns.py
     ├── app/
     │   ├── __init__.py
     │   ├── main.py
@@ -1043,6 +1121,7 @@ PBL-individual/
     │   │   ├── EJDICT_LICENSE
     │   │   └── ejdict.tsv.gz
     │   ├── api/
+    │   │   ├── deps.py
     │   │   ├── health.py
     │   │   ├── sources.py
     │   │   ├── dictionary.py
@@ -1051,6 +1130,8 @@ PBL-individual/
     │   │   ├── explanations.py
     │   │   └── ai_usage.py
     │   └── services/
+    │       ├── auth.py
+    │       ├── sources.py
     │       ├── youtube_transcript.py
     │       ├── subtitle_parser.py
     │       ├── sentence_cues.py
@@ -1065,6 +1146,7 @@ PBL-individual/
         ├── fixtures/
         │   ├── sample.srt
         │   └── sample.vtt
+        ├── test_auth.py
         ├── test_health.py
         ├── test_sources.py
         ├── test_source_import.py
@@ -1178,7 +1260,7 @@ volumes:
 - backend コンテナは、起動時に `alembic upgrade head` を実行してから Uvicorn を起動する。起動中に手動で適用する場合は `docker compose exec backend alembic upgrade head` を使う
 - フロントエンドは、バックエンドの `GET /api/health` が成功してから起動する
 - 開発時はソースをマウントし、ホットリロードを有効にする
-- 公開用の Compose または別ホスティングは TBD-005 確定後に追記する
+- stg は Compose を使わず、Vercel と Render に置く。本番として公開する場合の構成は、TBD-005 が決まったら追記する
 
 ---
 
@@ -1241,10 +1323,10 @@ YouTube 字幕の取得（14.1）とファイル読み込み（14.2）は、こ�
 | ID | 設計上の扱い |
 |----|----------------|
 | TBD-001（提出期限） | 確定済み。レポート提出は 2026-12-03、発表はその翌週（2026-12-07 の週）。本設計の実装範囲は当面 MVP（FR-001〜FR-005）に留める。FR-010 はストレッチ、FR-011 / FR-012 のテーブル・API は本設計に含めるが、実装は MVP 後とする |
-| TBD-002（ログイン） | 認証なし、`users` テーブルなし。必要になったら認証と `user_id` を追加する |
+| TBD-002（ログイン） | 確定（2026-11-22。必要、Neon Auth で実装する）。`users` テーブルと `user_id`、JWT の確認（6.1）を追加した（issue #37） |
 | TBD-003（和訳を MVP に含めるか） | 和訳API・和訳用カラムは設けない。必要になったら追記する |
 | TBD-004（ファイル読み込み方式でよいか） | 本設計では FR-002 を含む。不採用となった場合はアップロードAPIと `source_type=file` を外す |
-| TBD-005（公開するか） | ローカルの Docker Compose のみを正とする。公開構成は追記する |
+| TBD-005（公開するか） | 一部確定（2026-11-23）。開発の正はローカルの Docker Compose。stg は Vercel と Render で公開し、ログイン必須。本番として広く公開する場合の構成は追記する |
 
 PostgreSQL の採用は 2026-11-21 に確定した。画面の見た目は Duolingo を参考にする方針も、同日に確定した。
 
@@ -1281,6 +1363,9 @@ backend コンテナの中で実行する。DB コンテナが起動している
 - テストでは YouTube にも oEmbed にも接続しない。API のテストでは `app.services.youtube_transcript` の `fetch_english_transcript` と `fetch_video_title` を差し替える
 - サービスの単体テストでは、`YouTubeTranscriptApi` と `urllib.request.urlopen` を差し替えて、エラーの対応とタイトルの読み取りを確かめる
 - 字幕ファイルのサンプルは `backend/tests/fixtures/` に置く
+- テストでは Neon Auth にも接続しない。`tests/conftest.py` がテスト用の Ed25519 の鍵を作り、`app.services.auth.signing_key_for` をその公開鍵を返す関数に差し替える。`NEON_AUTH_BASE_URL` はテスト用の値（`https://auth.test.invalid/neondb/auth`）にする
+- `client` は利用者 A としてログインした状態（`Authorization` ヘッダー付き）。ログインなしは `anon_client`、別の人は `make_token(sub=...)` で作った通行証を渡す。行を直接入れるテストは、`user` / `other_user` を持ち主にする
+- 公開鍵（JWKS）の読み取りは、`PyJWKClient.fetch_data` を差し替えて確かめる
 - テストでは辞書APIにも接続しない。`app.services.dictionary` の `requests.get` を差し替え、成功・404・タイムアウト・想定しない応答を作る。応答の例は、実際の Free Dictionary API の形を縮めてテストの中に書く
 - `test_dictionary.py` では英和辞書（`app.services.ejdict.japanese_meanings`）も差し替え、既定は「どの語も載っていない」にする。英和辞書の実データは `test_ejdict.py` で読む（同梱しているのでネットワークは使わない）
 
@@ -1305,3 +1390,4 @@ backend コンテナの中で実行する。DB コンテナが起動している
 | 0.13 | 2026-11-22 | Griff | `vocabulary_items` のマイグレーション（0003）と一意制約（`word`, `cue_id`）を追記。単語帳API（3.6）の整形・確認・二重保存（200 で既存を返す）を追記。全画面共通のヘッダーと保存済みの単語数、ポップアップからの保存、単語帳画面（5.1）を追記。モジュール（4.1 / 4.2）、画面と機能の対応（5.2）、データフロー（14.3）、ディレクトリ構成を更新。PR #35 のレビューを受けて、単語帳の中身を `app.services.vocabulary` に分け（4.1）、単語の長さの上限（整形後 64 文字）、出典の行と再生中の行が重なったときの見せ方、ヘッダーの件数を取れなかったときの表示を追記 |
 | 0.14 | 2026-11-22 | Griff | YouTube の字幕を取り込むときに一文ずつの行にまとめ直す規則（3.2）を追記。モジュール（4.1）、ログの例（8.3）、データフロー（14.1）、ディレクトリ構成を更新 |
 | 0.15 | 2026-11-22 | Griff | 単語の意味取得API（3.5）に英和辞書 EJDict の日本語の意味（`japanese_meanings`）を加え、英和だけに載っている語・英英辞書の障害のときの扱いを追記。単語ポップアップ（5.1）を日本語の意味を出す形に変え、単語帳に保存する意味を日本語にした。構成図、モジュール（4.1）、単語の切り出し（5.4）、技術スタック、データフロー（14.3）、テストでの差し替え（16.4）、ディレクトリ構成を更新 PR #38 のレビューを受けて、英英辞書につながらないときの `'s` の引き直しを追記 |
+| 0.16 | 2026-11-23 | Griff | ログイン（FR-009、issue #37）を追加。`users` テーブルと `sources` / `vocabulary_items` の `user_id`、一意制約の作り直し（2 章、マイグレーション 0004）、API ごとのログインの要否と 401・404 の使い分け（3 章）、認証（6.1）を本文にした。CORS（6.3）、環境変数（6.4 / 11 章）、`UNAUTHORIZED`（7.2）、TBD-002（15 章）、モジュール（4.1 / 4.2）、テストでの JWT（16.4）、ディレクトリ構成を更新。stg を公開していることに合わせ、公開環境（1 章）・秘密情報・TBD-005 の記述を直した |

@@ -26,6 +26,32 @@ docker compose up --build
 
 `.env` を置かない場合、`docker-compose.yml` は `.env.example` と同じローカル用のダミー値を使います。`POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` を変えるときは、`DATABASE_URL` も同じ値に合わせてください。`.env` はリポジトリに含めません。
 
+## ログイン
+
+ヘルスチェック以外の画面と API は、ログインが要ります（FR-009）。ログインは Neon Auth に任せ、アプリはパスワードを持ちません。開発用にログインを省く仕組みはないので、手元でも Neon Auth を使います。
+
+`.env` に次の 2 つを書き、`docker compose up --build` で起動し直します（値はリポジトリや会話に書きません）。
+
+- `NEON_AUTH_BASE_URL`: Neon Console の Auth の画面にある Auth URL（`https://ep-xxxx.neonauth.<地域>.aws.neon.tech/neondb/auth` の形）。`localhost` からのログインは Neon Auth が最初から許可しています
+- `NEON_AUTH_COOKIE_SECRET`: 画面がログインの Cookie に署名する秘密。`openssl rand -base64 32` で作った 32 文字以上の文字列
+
+どちらかが無いと、画面は「NEON_AUTH_BASE_URL が設定されていません。」のようなエラーになり、API はログインが要る呼び出しにすべて 401 を返します。`APP_ENV` を `stg` / `prod` にしたときは、`NEON_AUTH_BASE_URL` が無いと API が起動しません。
+
+画面を開くとログイン画面（`/auth/sign-in`）に移ります。初めてのときは「新しく登録する」から、メールアドレスとパスワード（8 文字以上）で登録します。登録するとログイン画面に戻るので、同じメールアドレスとパスワードでログインします。単語帳と取り込んだ動画は、ログインした人ごとに分かれます。
+
+以下の `curl` の例で、ヘルスチェック以外を試すときは、ログインの通行証（JWT）を付けます。通行証は、ログインした画面のブラウザの開発者ツールのコンソールで次を実行すると表示できます（期限は 15 分）。
+
+```js
+(await (await fetch("/api/auth/token")).json()).token
+```
+
+```bash
+TOKEN=（上で表示した通行証）
+curl -fsS http://localhost:8000/api/vocabulary -H "Authorization: Bearer $TOKEN"
+```
+
+通行証が無い・期限切れ・正しくないときは HTTP 401 `{"error":{"code":"UNAUTHORIZED","message":"ログインしてください。","details":{}}}` です。他人の単語や動画を ID で指定したときは HTTP 404 です。
+
 ## 動作確認
 
 トップページ:

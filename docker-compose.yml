@@ -5,6 +5,9 @@ services:
       - "${FRONTEND_PORT:-3000}:3000"
     environment:
       NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000}
+      # ログイン（Neon Auth）。値は .env に書き、リポジトリには入れない（issue #37）。
+      NEON_AUTH_BASE_URL: ${NEON_AUTH_BASE_URL:-}
+      NEON_AUTH_COOKIE_SECRET: ${NEON_AUTH_COOKIE_SECRET:-}
       WATCHPACK_POLLING: "true"
     volumes:
       - ./frontend:/app
@@ -25,6 +28,8 @@ services:
       GROQ_MODEL: ${GROQ_MODEL:-gpt-oss-120b}
       GROQ_DAILY_REQUEST_LIMIT: ${GROQ_DAILY_REQUEST_LIMIT:-1000}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      APP_ENV: ${APP_ENV:-local}
+      NEON_AUTH_BASE_URL: ${NEON_AUTH_BASE_URL:-}
     volumes:
       - ./backend:/app
     depends_on:

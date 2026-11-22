@@ -3,11 +3,39 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { useState } from "react";
+
 import { useVocabulary } from "@/components/VocabularyProvider";
+import { SIGN_IN_PATH } from "@/lib/api";
+import { authClient } from "@/lib/auth/client";
 
 export function AppHeader() {
   const { items, loading, error } = useVocabulary();
   const pathname = usePathname();
+  const session = authClient.useSession();
+  const [signingOut, setSigningOut] = useState(false);
+  const user = session.data?.user ?? null;
+
+  async function signOut() {
+    setSigningOut(true);
+    try {
+      await authClient.signOut();
+    } finally {
+      // 読み込み直して、前の人の単語帳などを画面に残さない。
+      window.location.assign(SIGN_IN_PATH);
+    }
+  }
+
+  // ログイン・登録の画面と、ログインしていない間は、メニューを出さない。
+  if (user === null || pathname.startsWith("/auth/")) {
+    return (
+      <header className="header header-row">
+        <h1>
+          <Link href="/">英語字幕学習アプリ</Link>
+        </h1>
+      </header>
+    );
+  }
 
   return (
     <header className="header header-row">
@@ -35,6 +63,14 @@ export function AppHeader() {
             </span>
           )}
         </Link>
+        <span className="header-user">
+          <span className="header-user-email" title={user.email}>
+            {user.email}
+          </span>
+          <button type="button" className="button-secondary" onClick={signOut} disabled={signingOut}>
+            {signingOut ? "ログアウト中…" : "ログアウト"}
+          </button>
+        </span>
       </nav>
     </header>
   );

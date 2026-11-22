@@ -3,12 +3,12 @@ import re
 import uuid
 
 from fastapi import APIRouter, Depends, File, UploadFile
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.deps import current_user
 from app.api.errors import ApiError
 from app.database import get_session
-from app.models import Source, SubtitleCue
+from app.models import Source, SubtitleCue, User
 from app.schemas import (
     SourceCreate,
     SourceDetail,
@@ -17,6 +17,7 @@ from app.schemas import (
     SourceRead,
     YoutubeSourceCreate,
 )
+from app.services import sources as sources_service
 from app.services import subtitle_parser, youtube_transcript
 from app.services.subtitle_parser import ParsedCue
 
@@ -42,20 +43,23 @@ def normalize_title(title: str) -> str:
 
 
 @router.get("/sources", response_model=SourceList)
-def list_sources(session: Session = Depends(get_session)) -> SourceList:
-    rows = session.scalars(
-        select(Source).order_by(Source.created_at.desc(), Source.id.desc())
-    ).all()
+def list_sources(
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> SourceList:
+    rows = sources_service.list_sources(session, user.id)
     return SourceList(items=[SourceRead.model_validate(row) for row in rows])
 
 
 @router.post("/sources", status_code=201, response_model=SourceRead)
 def create_source(
     payload: SourceCreate,
+    user: User = Depends(current_user),
     session: Session = Depends(get_session),
 ) -> Source:
     title = normalize_title(payload.title)
     source = Source(
+        user_id=user.id,
         source_type=PROVISIONAL_SOURCE_TYPE,
         title=title,
         language="en",
@@ -73,6 +77,7 @@ def create_source(
 @router.post("/sources/youtube", status_code=201, response_model=SourceImportResult)
 def import_youtube_source(
     payload: YoutubeSourceCreate,
+    user: User = Depends(current_user),
     session: Session = Depends(get_session),
 ) -> SourceImportResult:
     try:
@@ -87,6 +92,7 @@ def import_youtube_source(
 
     title = youtube_transcript.fetch_video_title(video_id) or video_id
     source = Source(
+        user_id=user.id,
         source_type="youtube",
         title=title,
         youtube_video_id=video_id,
@@ -98,6 +104,7 @@ def import_youtube_source(
 @router.post("/sources/files", status_code=201, response_model=SourceImportResult)
 def import_subtitle_file(
     file: UploadFile = File(...),
+    user: User = Depends(current_user),
     session: Session = Depends(get_session),
 ) -> SourceImportResult:
     filename = _base_filename(file.filename)
@@ -124,6 +131,7 @@ def import_subtitle_file(
         raise ApiError(400, "INVALID_REQUEST", str(exc)) from exc
 
     source = Source(
+        user_id=user.id,
         source_type="file",
         title=filename,
         original_filename=filename,
@@ -135,9 +143,10 @@ def import_subtitle_file(
 @router.get("/sources/{source_id}", response_model=SourceDetail)
 def get_source(
     source_id: uuid.UUID,
+    user: User = Depends(current_user),
     session: Session = Depends(get_session),
 ) -> SourceDetail:
-    source = session.get(Source, source_id)
+    source = sources_service.find_source(session, user.id, source_id)
     if source is None:
         raise ApiError(404, "NOT_FOUND", "指定されたソースが見つかりません。")
     return SourceDetail.model_validate(source)
