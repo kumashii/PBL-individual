@@ -315,3 +315,36 @@ PR #29 のレビューで挙がった点を直した。`YoutubePlayer.tsx` の `
 
 - `I'm`、`you're`、`can't` などの短縮形は、Free Dictionary API に無いため「見つかりませんでした」になる。`'s` だけは外して引き直す。
 - 辞書の応答はキャッシュしていない。同じ単語を押すたびに Free Dictionary API を呼ぶ。
+
+## 2026-11-22 単語帳（issue #6、`feature/6-vocabulary`）
+
+`dev` から切ったブランチで、`vocabulary_items` のマイグレーション、単語帳 API、ポップアップからの保存、単語帳画面を確認した。ブラウザの自動操作は使えないため、画面の操作はオーナーが確かめる。
+
+### 確認内容
+
+- 型チェックと、バックエンドの自動テストが通る
+- マイグレーション `0003_vocabulary_items` が開発用の DB に当たり、戻して当て直せる。制約とインデックスが設計書 2.2 のとおり
+- 単語帳 API（保存・二重保存・一覧・削除）が、CORS を含めて応える
+- 学習画面・単語帳画面のページが返る
+- ポップアップから保存すると単語帳に出る。単語帳から削除できる。再読み込みしても残る（オーナーが画面で確かめる）
+
+### 結果
+
+| 確認 | 結果 |
+|------|------|
+| `docker compose exec frontend npx tsc --noEmit` | 成功（エラーなし） |
+| `docker compose exec backend pytest` | `150 passed, 1 warning`（128 件から 22 件増えた。`test_vocabulary.py`） |
+| `docker compose exec backend alembic upgrade head`（開発用の DB） | `0002_subtitle_cues -> 0003_vocabulary_items`。`alembic current` は `0003_vocabulary_items (head)` |
+| `alembic downgrade -1` のあと `alembic upgrade head`（表は 0 件のとき） | どちらも成功 |
+| psql の `\d vocabulary_items` | `uq_vocabulary_items_word_cue_id`（word, cue_id）、`ix_vocabulary_items_created_at`、`ix_vocabulary_items_word`。`source_id` と `cue_id` の外部キーは、どちらも `ON DELETE SET NULL` |
+| Origin `http://localhost:13000` から `POST /api/vocabulary`（`sample.srt` の 1 行目、`word` は `Hello`） | HTTP 201。`word` は `hello` に整えて保存 |
+| 同じ内容をもう一度 `POST` | HTTP 200（二重には保存しない）。一覧は 1 件のまま |
+| `OPTIONS /api/vocabulary/{id}`（DELETE の事前確認） | HTTP 200、`access-control-allow-methods` に `DELETE` |
+| `DELETE /api/vocabulary/{id}` を 2 回 | 1 回目は HTTP 200 `{"status":"deleted",...}`、2 回目は HTTP 404 `NOT_FOUND`。一覧は `{"items":[]}` |
+| `GET http://localhost:13000/vocabulary`、`/study/{id}`、`/study/{id}?cue={cue_id}`、`/` | どれも HTTP 200。どの画面にも共通のヘッダー（「トップ」「単語帳」）が出る |
+
+コマンドで保存した 1 件は、確認のあと削除した（開発用の DB の単語帳は 0 件に戻した）。
+
+### 確かめていないこと
+
+- 画面での操作（ポップアップから保存すると単語帳に出る、ヘッダーの件数が増える、「保存済み」の表示、単語帳の「開く」で出典の行に印が付く、削除、再読み込みしても残る）は、まだ確かめていない。オーナーが確かめたら、この表に足す。

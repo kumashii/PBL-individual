@@ -306,7 +306,7 @@
 
 - **日付**: 2026-11-22
 - **issue**: [#5](https://github.com/kumashii/PBL-individual/issues/5)
-- **プルリクエスト**: [#33](https://github.com/kumashii/PBL-individual/pull/33)
+- **プルリクエスト**: [#33](https://github.com/kumashii/PBL-individual/pull/33)（マージ済み、2026-11-22）
 - **何をしたか**:
   単語の意味を引く API `GET /api/dictionary?word=...` を作った（FR-004）。バックエンドが無料の Free Dictionary API を呼び、意味・品詞・発音記号を返す。受け取った語は、小文字にし、前後の記号を外してから引く。辞書にない語は 404、英字でない語は 400、辞書につながらないときは 502 を返す。`world's` のように `'s` が付いた語は、見つからなければ `'s` を外して引き直す。学習画面では、字幕の単語を押すと画面の下にポップアップを出し、発音記号と品詞ごとの語釈（最大 3 件）を見せる。「単語帳に保存」ボタンは置いたが、#6 まで押せない。設計書 3.5 の応答を、品詞がわかる形（`meanings`）に変えた。このファイルでは、PR #32 の節をマージ済みに直した。
 - **追加したファイル**:
@@ -322,3 +322,26 @@
   型チェック（`tsc --noEmit`）と `pytest`（`128 passed, 1 warning`）が通ることを確認した。自動テストでは辞書 API に接続せず、`requests.get` を差し替えて、成功・見つからない・タイムアウト・想定しない応答を確かめた。動いているバックエンドから本物の辞書を引き、`hello`、見つからない語、`world's`、数字を確かめた。オーナーが画面で、単語を押すと意味と発音記号が出ること、`I'm` では「見つかりませんでした」と出て画面が壊れないこと、「閉じる」と Esc で閉じ、再生位置が変わらないことを確かめた。詳細は [`docs/verification-log.md`](./verification-log.md) の「単語の意味の表示（issue #5）」を参照。
 - **つまずいたこと**:
   字幕によく出る `I'm` や `you're` などの短縮形は、Free Dictionary API に無かった。`'s` だけは外して引き直すことにし、ほかは「見つかりませんでした」と出す。
+
+---
+
+## 単語帳で単語を保存・一覧・削除できるようにする（PR #番号）
+
+- **日付**: 2026-11-22
+- **issue**: [#6](https://github.com/kumashii/PBL-individual/issues/6)
+- **プルリクエスト**: （PR を開いたあとに書く）
+- **何をしたか**:
+  単語帳を作った（FR-005）。マイグレーション `0003_vocabulary_items` で表を足し、保存・一覧・削除の API を作った。同じ字幕行の同じ単語は、一意制約（`word`, `cue_id`）で二重に保存しない。二重に保存しようとしたときはエラーにせず、すでにある 1 件を HTTP 200 で返す。学習画面のポップアップの「単語帳に保存」で、単語・意味（ポップアップに出た品詞ごとの語釈すべて）・発音・出てきたセリフ・出典を保存する。単語帳画面 `/vocabulary` を作り、一覧、出典の学習画面を開く（出てきた行に印を付ける）、削除ができるようにした。ヘッダーを全画面共通にし、保存済みの単語数を出すようにした。二重保存の判定（同じ単語＋同じ字幕行）、二重保存時の表示（「保存済み」）、意味の残し方（ポップアップに出た分すべて）は、オーナーに選んでもらった。このファイルでは、PR #33 の節をマージ済みに直した。
+- **追加したファイル**:
+  - `backend/alembic/versions/0003_vocabulary_items_create_vocabulary_items_table.py`、`backend/app/api/vocabulary.py`、`backend/tests/test_vocabulary.py`
+  - `frontend/src/app/vocabulary/page.tsx`、`frontend/src/components/AppHeader.tsx`、`frontend/src/components/VocabularyProvider.tsx`、`frontend/src/components/VocabularyList.tsx`、`frontend/src/lib/dictionary.ts`
+- **変更したファイル**:
+  - `backend/app/models.py`、`backend/app/schemas.py`、`backend/app/main.py`
+  - `frontend/src/app/layout.tsx`、`frontend/src/app/page.tsx`、`frontend/src/app/study/[sourceId]/page.tsx`、`frontend/src/components/StudyView.tsx`、`frontend/src/components/WordPopup.tsx`、`frontend/src/components/CueList.tsx`、`frontend/src/lib/api.ts`、`frontend/src/app/globals.css`
+  - `docs/design.md`、`docs/verification-log.md`、`docs/What_I_did.md`、`README.md`
+- **なぜ**:
+  調べた単語を、出てきたセリフと一緒に残し、あとから見直せるようにするため（issue #6）。ここまでで MVP（FR-001〜FR-005）がそろう。
+- **どう確かめたか**:
+  型チェック（`tsc --noEmit`）と `pytest`（`150 passed, 1 warning`）が通ることを確認した。マイグレーションは開発用の DB に当て、戻して当て直せることを確かめた。動いているバックエンドで、保存・二重保存・一覧・削除を CORS を含めて確かめた。詳細は [`docs/verification-log.md`](./verification-log.md) の「単語帳（issue #6）」を参照。
+- **つまずいたこと**:
+  ドキュメントを書き足すスクリプトが文字コードのエラーで止まり、最初のコミットに検証ログと `What_I_did.md` が入っていなかった。追加のコミットで足した。
