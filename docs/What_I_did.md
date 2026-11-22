@@ -369,7 +369,7 @@
 
 - **日付**: 2026-11-22
 - **issue**: [#34](https://github.com/kumashii/PBL-individual/issues/34)
-- **プルリクエスト**: [#38](https://github.com/kumashii/PBL-individual/pull/38)
+- **プルリクエスト**: [#38](https://github.com/kumashii/PBL-individual/pull/38)（マージ済み、2026-11-22）
 - **何をしたか**:
   英和辞書 EJDict（パブリックドメイン CC0）を `backend/app/data/` に同梱し、単語ポップアップに日本語の意味を出すようにした。`GET /api/dictionary` の応答に `japanese_meanings` を加えた。発音記号は今まで通り Free Dictionary API から取る。英和辞書に載っていれば、英英辞書に無い語（`I'm` など）や英英辞書につながらないときも、日本語の意味を返す。ポップアップでは、日本語の意味があれば英英の語釈は出さず、無ければ「日本語の意味は見つかりませんでした」と添えて英英の語釈を出す。単語帳には日本語の意味を保存する。データの持ち方（ファイルで同梱）、英英の扱い（日本語があれば出さない）、英和に無い語（英英だけ出す）、保存する意味（日本語）は、オーナーに選んでもらった。README にライセンスを書いた。このファイルでは、PR #36 の節をマージ済みに直した。レビューを受けて、要件定義書 FR-004 の辞書の記述を直し、綴り違いのテストを足し、英英辞書が落ちているときに `world's` のような語で日本語の意味が引けなかった点を直した。
 - **追加したファイル**:
@@ -384,3 +384,25 @@
   型チェック（`tsc --noEmit`）と `pytest`（レビュー後の修正のあとで `186 passed, 1 warning`）が通ることを確認した。辞書の処理を 9 通りわざと壊し、どれもテストが失敗することを確かめた。動いているバックエンドで、英和と英英の両方にある語、英和だけ・英英だけにある語、どちらにも無い語を引いて確かめた。オーナーが画面で、日本語の意味が出ること、発音記号が出ること、英和辞書に無い語で注記つきの英英の語釈が出ること、単語帳に日本語の意味で保存されることを確かめた。詳細は [`docs/verification-log.md`](./verification-log.md) の「単語の日本語の意味（issue #34）」を参照。
 - **つまずいたこと**:
   今ある辞書のテストの単語（`hello`、`i'm` など）は英和辞書にも載っているため、そのままでは英英辞書だけの動きを確かめられなくなった。`test_dictionary.py` では英和辞書を差し替え、実データは別のファイルでテストした。また、「同じ意味を 2 回出す」ようにわざと壊してもテストが通った。例の単語の意味が多く、件数を絞った時点で重なりが消えていたためで、意味の少ない単語に替えた。
+
+## ログインして、単語帳と学習データを利用者ごとに分ける（PR #PRNUM）
+
+- **日付**: 2026-11-23
+- **issue**: [#37](https://github.com/kumashii/PBL-individual/issues/37)
+- **プルリクエスト**: [#PRNUM](https://github.com/kumashii/PBL-individual/pull/PRNUM)
+- **何をしたか**:
+  Neon Auth でメールアドレスとパスワードのログインを入れた。パスワードはアプリで持たない。画面（Next.js）は `@neon/auth` で登録・ログイン・ログアウトをし、ログインしていなければどの画面もログイン画面に移す。API（FastAPI）はヘルスチェック以外をログイン必須にし、`Authorization: Bearer` の JWT を Neon Auth の公開鍵（JWKS）で確かめる。通行証が無い・改ざん・期限切れ・発行元違いは 401 にする。マイグレーション 0004 で `users` テーブルを作り、`sources` と `vocabulary_items` に持ち主の `user_id` を足した。一覧・詳細・保存・削除は自分のデータだけを扱い、他人のデータを ID で指定すると 404 にする。`APP_ENV` が `stg` / `prod` なのに `NEON_AUTH_BASE_URL` が無いときは、API を起動しない。既存のデータの扱い（マイグレーションで消す）、開発用のログイン省略（置かない）、メール確認（今は無し）は、オーナーに決めてもらった。ログイン画面は、Neon Auth の部品が Tailwind 前提のため自作した。要件定義書・設計書・ワークフロー・`AGENTS.md`・README を更新した。このファイルでは、PR #38 の節をマージ済みに直した。
+- **追加したファイル**:
+  - `backend/alembic/versions/0004_users_add_users_and_owner_columns.py`、`backend/app/api/deps.py`、`backend/app/services/auth.py`、`backend/app/services/sources.py`、`backend/tests/test_auth.py`
+  - `frontend/src/app/api/auth/[...path]/route.ts`、`frontend/src/app/auth/sign-in/page.tsx`、`frontend/src/app/auth/sign-up/page.tsx`、`frontend/src/components/AuthForm.tsx`、`frontend/src/lib/auth/client.ts`、`frontend/src/lib/auth/server.ts`、`frontend/src/proxy.ts`
+- **変更したファイル**:
+  - `backend/app/api/dictionary.py`、`backend/app/api/sources.py`、`backend/app/api/vocabulary.py`、`backend/app/config.py`、`backend/app/main.py`、`backend/app/models.py`、`backend/app/services/vocabulary.py`、`backend/requirements.txt`、`backend/tests/conftest.py`、`backend/tests/test_sources.py`、`backend/tests/test_vocabulary.py`
+  - `frontend/package.json`、`frontend/package-lock.json`、`frontend/src/app/globals.css`、`frontend/src/components/AppHeader.tsx`、`frontend/src/components/VocabularyProvider.tsx`、`frontend/src/lib/api.ts`
+  - `docker-compose.yml`、`.env.example`、`AGENTS.md`、`README.md`
+  - `docs/design.md`、`docs/requirements.md`、`docs/workflow-rules.md`、`docs/verification-log.md`、`docs/What_I_did.md`
+- **なぜ**:
+  stg を公開すると、誰が開いても同じ単語帳を見て書き換えられてしまうため（issue #37）。パスワードを自分で持つと漏えいの責任を負うので、ログインと通行証の発行は Neon Auth に任せた。
+- **どう確かめたか**:
+  型チェック（`tsc --noEmit`）と `pytest`（`230 passed, 1 warning`。ログインのテストを 44 件追加）が通ることを確認した。通行証の確認の処理を 16 通りわざと壊し、どれもテストが失敗することを確かめた。マイグレーションは開発用の DB に当て、戻して当て直せることを確かめた。手元の画面を stg の Neon Auth につなぎ、テスト用のアカウント 2 つで、登録・ログイン・ログアウト、本物の JWT で API が通ること、2 人のデータが分かれること（一覧に出ない、詳細と削除は 404、他人の行を出典にした保存は 400）を確かめた。詳細は [`docs/verification-log.md`](./verification-log.md) の「ログインと利用者ごとのデータ（issue #37）」を参照。
+- **つまずいたこと**:
+  本物の Neon Auth で確かめて、テストでは見つからなかった誤りが 3 つ見つかった。1 つ目は、画面が API に渡していた `getSession()` の `session.token` が、Cookie のキャッシュから返るときは JWT ではなくセッション ID だったこと。ドキュメントの記述を信じていた。JWT だけを返す `/api/auth/token` から取るように直した。2 つ目は、読むだけの API しか呼ばない人の `users` の行が、毎回取り消されていたこと。新しい行を flush したあとは `session.new` に残らないのに、それを見て確定するかを決めていた。テストは全リクエストが同じセッションを使うので、確定していない行も見えてしまい、気づけなかった。リクエストのあとに取り消してから確かめるテストに直した。3 つ目は、SDK が失敗を例外で返すため、パスワード違いでも「つながりませんでした」と出る作りになっていたこと。SDK を手元で動かして例外の形を確かめ、直した。また、`.env` を作るコマンドは秘密の文字列を含むため許可されず、オーナーの了承を得てから作った。
