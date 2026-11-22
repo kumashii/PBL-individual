@@ -25,6 +25,7 @@ from youtube_transcript_api import (
     YouTubeTranscriptApi,
 )
 
+from app.services.sentence_cues import merge_into_sentences
 from app.services.subtitle_parser import ParsedCue, clean_text
 
 logger = logging.getLogger("youtube_transcript")
@@ -115,7 +116,7 @@ class _TimeoutSession(requests.Session):
 
 
 def fetch_english_transcript(video_id: str) -> list[ParsedCue]:
-    """英語字幕を取得する。人が付けた字幕を優先し、無ければ自動生成の字幕を使う。"""
+    """英語字幕を取得し、一文ずつの行にして返す。人が付けた字幕を優先し、無ければ自動生成の字幕を使う。"""
     api = YouTubeTranscriptApi(http_client=_TimeoutSession())
     try:
         transcript = select_english_transcript(api.list(video_id))
@@ -137,17 +138,20 @@ def fetch_english_transcript(video_id: str) -> list[ParsedCue]:
         )
         raise TranscriptUnavailable(MESSAGE_GENERIC) from exc
 
-    cues = snippets_to_cues(
+    raw_cues = snippets_to_cues(
         (snippet.text, snippet.start, snippet.duration) for snippet in fetched.snippets
     )
-    if not cues:
+    if not raw_cues:
         logger.warning("transcript unavailable: video_id=%s reason=empty", video_id)
         raise TranscriptUnavailable("この動画の英語字幕は空でした。")
+    # YouTube の字幕は文の途中で行が区切られて届くので、一文ずつにまとめ直してから保存する（issue #30）。
+    cues = merge_into_sentences(raw_cues)
     logger.info(
-        "transcript fetched: video_id=%s language=%s generated=%s cue_count=%d",
+        "transcript fetched: video_id=%s language=%s generated=%s raw_cue_count=%d cue_count=%d",
         video_id,
         transcript.language_code,
         transcript.is_generated,
+        len(raw_cues),
         len(cues),
     )
     return cues

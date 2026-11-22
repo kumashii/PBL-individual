@@ -287,6 +287,14 @@ Response: HTTP 201
 - タイトルは YouTube の oEmbed（`https://www.youtube.com/oembed`。無料・キー不要）で取る。取れないときは動画 ID をタイトルにする。タイトルが取れなくても取り込みは失敗にしない
 - 同じ動画を 2 回取り込んだときは、別のソースとして保存する（一意の制約はない）
 - 字幕の本文は、改行を空白に直し、タグを除き、`&amp;` などの文字参照を戻す。時刻は秒からミリ秒に直す
+- YouTube の字幕は、保存する前に一文ずつの行にまとめ直す（issue #30）。自動生成の字幕も、人が付けた字幕も対象にする。字幕ファイル（3.3）はまとめ直さず、ファイルの区切りのまま保存する
+  - 行をつなげてから、文末（`.` `?` `!` `…`。後ろの `"` `)` などは無視する）で切り直す。`Mr.` `Dr.` `e.g.` `U.S.` などの略語では切らない
+  - 句読点の無い字幕のため、行と行の間が 2 秒以上空いたら、文末が無くても切る。`[Music]` のような音だけの行は、前後とつなげず 1 行のまま残す
+  - 160 文字を超える一文は、なるべく同じ長さの切れ端に分ける。目標の長さの近くに読点（`,` `;` `:`）があればそこで切る
+  - 行の途中で文が終わるときは、その位置の時刻が字幕に無い。行の時間を文字数の割合で配って見積もる。自動生成字幕は行の終了時刻が次の行の途中まで重なるので、見積もりでは次の行の開始をその行の終わりとみなす
+  - 文が行の終わりで終わるときは、元の行の終了時刻を使う。もともと一文ずつの字幕は、本文も時刻も変わらない
+  - 取り込み済みのソースは作り直さない。一文ずつで見たいときは取り込み直す（単語帳の出典の行が変わらないようにするため）
+  - 例: 自動生成字幕の 153 行が 110 行になった（verification-log の issue #30）
 - 入力が不正な場合は `INVALID_REQUEST`（400）。このとき YouTube には接続しない
 - 字幕が取れない場合は `YOUTUBE_TRANSCRIPT_UNAVAILABLE`（422）。`message` は原因ごとに変える
 
@@ -606,6 +614,7 @@ Response:
 | `app.api.ai_usage` | AI 使用状況エンドポイント（FR-012 実装時） |
 | `app.services.youtube_transcript` | URL / 動画IDの正規化と字幕取得（`youtube-transcript-api` 等の差し替え点） |
 | `app.services.subtitle_parser` | `.srt` / `.vtt` の解析とミリ秒への変換 |
+| `app.services.sentence_cues` | 字幕の行を一文ずつにまとめ直し、時刻を引き継ぐ（YouTube の字幕の取り込みで使う） |
 | `app.services.dictionary` | 外部辞書APIの呼び出しと内部形式への正規化 |
 | `app.services.vocabulary` | 単語帳の保存（単語の整形、出典の確認、二重保存の判定）・一覧・削除。commit はせず、入口の `app.api.vocabulary` が確定する |
 | `app.services.katakana` | CMUdict の読み込みと ARPAbet からカタカナへの変換（FR-010 実装時） |
@@ -853,7 +862,7 @@ Response:
 ### 8.3 ログフォーマット
 
 ```
-[2026-11-21 13:00:00] [INFO] [youtube_transcript] transcript fetched: video_id=xxxxxxxxxxx cue_count=128
+[2026-11-21 13:00:00] [INFO] [youtube_transcript] transcript fetched: video_id=xxxxxxxxxxx language=en generated=True raw_cue_count=153 cue_count=110
 [2026-11-21 13:00:05] [WARNING] [youtube_transcript] transcript unavailable: video_id=yyyyyyyyyyy
 [2026-11-21 13:01:12] [ERROR] [subtitle_parser] failed to parse file: reason=invalid_timestamp
 ```
@@ -1028,6 +1037,7 @@ PBL-individual/
     │   └── services/
     │       ├── youtube_transcript.py
     │       ├── subtitle_parser.py
+    │       ├── sentence_cues.py
     │       ├── dictionary.py
     │       ├── vocabulary.py
     │       ├── katakana.py
@@ -1043,6 +1053,7 @@ PBL-individual/
         ├── test_source_import.py
         ├── test_dictionary.py
         ├── test_subtitle_parser.py
+        ├── test_sentence_cues.py
         ├── test_vocabulary.py
         └── test_youtube_transcript.py
 ```
@@ -1160,7 +1171,7 @@ volumes:
 1. ユーザーがトップ画面に URL を入力する
 2. フロントエンドが `POST /api/sources/youtube` を呼び出す
 3. バックエンドが動画IDを正規化し、字幕取得サービスを呼び出す
-4. 取得成功時、`sources` と `subtitle_cues` を保存する
+4. 取得成功時、字幕の行を一文ずつにまとめ直し（3.2）、`sources` と `subtitle_cues` を保存する
 5. フロントエンドはトップ画面に件数と一覧を出し、返却された `id` の学習画面へのリンクを示す
 6. 学習画面が `GET /api/sources/{id}` で字幕を読み込み、プレイヤーと同期する
 
@@ -1273,3 +1284,4 @@ backend コンテナの中で実行する。DB コンテナが起動している
 | 0.11 | 2026-11-22 | Griff | 学習画面（5.1）の読み込み失敗・ファイルの字幕・並べ方・再生できない動画の扱いを追記。同期（5.3）に、位置の読み取り間隔、重なった行の扱い、枠の中のスクロールを追記。単語の分け方（5.4）、トップから学習画面への導線、モジュール（4.2）、ディレクトリ構成、データフロー（14.1 / 14.2）を更新 |
 | 0.12 | 2026-11-22 | Griff | 単語の意味取得API（3.5）の応答を品詞ごとの `meanings` に変え、語の整形、`'s` の引き直し、エラーの条件、外部APIを Free Dictionary API に確定した。学習画面（5.1）に単語ポップアップの動きを追記。単語の切り出し（5.4）、モジュール（4.1 / 4.2）、技術スタック、環境変数、データフロー（14.3）、テストでの差し替え（16.4）、ディレクトリ構成を更新 |
 | 0.13 | 2026-11-22 | Griff | `vocabulary_items` のマイグレーション（0003）と一意制約（`word`, `cue_id`）を追記。単語帳API（3.6）の整形・確認・二重保存（200 で既存を返す）を追記。全画面共通のヘッダーと保存済みの単語数、ポップアップからの保存、単語帳画面（5.1）を追記。モジュール（4.1 / 4.2）、画面と機能の対応（5.2）、データフロー（14.3）、ディレクトリ構成を更新。PR #35 のレビューを受けて、単語帳の中身を `app.services.vocabulary` に分け（4.1）、単語の長さの上限（整形後 64 文字）、出典の行と再生中の行が重なったときの見せ方、ヘッダーの件数を取れなかったときの表示を追記 |
+| 0.14 | 2026-11-22 | Griff | YouTube の字幕を取り込むときに一文ずつの行にまとめ直す規則（3.2）を追記。モジュール（4.1）、ログの例（8.3）、データフロー（14.1）、ディレクトリ構成を更新 |

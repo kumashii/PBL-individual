@@ -159,6 +159,41 @@ def test_fetch_english_transcript_maps_errors(
         fetch_english_transcript(VIDEO_ID)
 
 
+def test_fetch_english_transcript_returns_one_sentence_per_line(monkeypatch) -> None:
+    @dataclass
+    class FakeSnippet:
+        text: str
+        start: float
+        duration: float
+
+    class FakeFetched:
+        snippets = [
+            FakeSnippet("Hello there. How", 0.0, 2.0),
+            FakeSnippet("are you?", 2.0, 2.0),
+        ]
+
+    class FakeTranscript:
+        language_code = "en"
+        is_generated = True
+
+        def fetch(self) -> FakeFetched:
+            return FakeFetched()
+
+    class FakeApi:
+        def __init__(self, **_kwargs) -> None:
+            pass
+
+        def list(self, video_id: str):
+            return [FakeTranscript()]
+
+    monkeypatch.setattr(youtube_transcript, "YouTubeTranscriptApi", FakeApi)
+
+    assert fetch_english_transcript(VIDEO_ID) == [
+        ParsedCue(start_ms=0, end_ms=1500, text="Hello there."),
+        ParsedCue(start_ms=1625, end_ms=4000, text="How are you?"),
+    ]
+
+
 # fetch_video_title（oEmbed を差し替える）
 
 
