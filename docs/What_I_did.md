@@ -195,7 +195,7 @@
 
 ---
 
-## workflow-rules に「コードの書き方」を足す（PR #<number>）
+## workflow-rules に「コードの書き方」を足す（PR #27）
 
 - **日付**: 2026-11-22
 - **issue**: [#26](https://github.com/kumashii/PBL-individual/issues/26)
