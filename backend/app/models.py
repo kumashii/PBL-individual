@@ -34,12 +34,18 @@ class Source(Base):
         ),
         Index("ix_sources_youtube_video_id", "youtube_video_id"),
         Index("ix_sources_created_at", "created_at"),
+        Index("ix_sources_user_id_created_at", "user_id", "created_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
         PGUUID(as_uuid=True),
         primary_key=True,
         server_default=text("gen_random_uuid()"),
+    )
+    # 取り込んだ人。取り込み履歴と字幕も学習データなので、人ごとに分ける（issue #37）。
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("users.id", name="fk_sources_user_id_users", ondelete="CASCADE"),
     )
     source_type: Mapped[str] = mapped_column(String(20))
     title: Mapped[str | None] = mapped_column(String(500))
@@ -100,8 +106,14 @@ class SubtitleCue(Base):
 class VocabularyItem(Base):
     __tablename__ = "vocabulary_items"
     __table_args__ = (
-        UniqueConstraint("word", "cue_id", name="uq_vocabulary_items_word_cue_id"),
+        UniqueConstraint(
+            "user_id",
+            "word",
+            "cue_id",
+            name="uq_vocabulary_items_user_id_word_cue_id",
+        ),
         Index("ix_vocabulary_items_created_at", "created_at"),
+        Index("ix_vocabulary_items_user_id_created_at", "user_id", "created_at"),
         Index("ix_vocabulary_items_word", "word"),
     )
 
@@ -109,6 +121,10 @@ class VocabularyItem(Base):
         PGUUID(as_uuid=True),
         primary_key=True,
         server_default=text("gen_random_uuid()"),
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("users.id", name="fk_vocabulary_items_user_id_users", ondelete="CASCADE"),
     )
     word: Mapped[str] = mapped_column(String(200))
     definition: Mapped[str | None] = mapped_column(Text)
@@ -130,6 +146,28 @@ class VocabularyItem(Base):
             ondelete="SET NULL",
         ),
     )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=text("now()"),
+    )
+
+
+class User(Base):
+    """アプリの利用者。パスワードは持たない（ログインは Neon Auth に任せる。issue #37）。"""
+
+    __tablename__ = "users"
+    __table_args__ = (UniqueConstraint("auth_user_id", name="uq_users_auth_user_id"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        primary_key=True,
+        server_default=text("gen_random_uuid()"),
+    )
+    # Neon Auth の利用者 ID（JWT の sub）。アプリの利用者とひもづけるキー。
+    auth_user_id: Mapped[str] = mapped_column(String(255))
+    # 表示用。正はいつも Neon Auth の側にあり、ログインのたびに JWT の値で更新する。
+    email: Mapped[str | None] = mapped_column(String(320))
+    name: Mapped[str | None] = mapped_column(String(200))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=text("now()"),

@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import Source
+from app.models import Source, User
 
 
 def count_sources(session: Session) -> int:
@@ -106,6 +106,7 @@ def test_list_sources_returns_empty_items(client: TestClient) -> None:
 def test_list_sources_returns_newest_first(
     client: TestClient,
     db_session: Session,
+    user: User,
 ) -> None:
     # テストは 1 つのトランザクションの中で動くため、DB の now() はどの行でも同じになる。
     # 並び順を確かめるため、created_at をわざとずらして直接入れる。入れる順番も混ぜる。
@@ -113,6 +114,7 @@ def test_list_sources_returns_newest_first(
     for title, minutes in [("二件目", 1), ("一件目", 0), ("三件目", 2)]:
         db_session.add(
             Source(
+                user_id=user.id,
                 source_type="file",
                 title=title,
                 language="en",
@@ -131,6 +133,7 @@ def test_list_sources_returns_newest_first(
 def test_list_sources_orders_same_created_at_by_id_desc(
     client: TestClient,
     db_session: Session,
+    user: User,
 ) -> None:
     created_at = datetime(2026, 11, 21, 10, 0, tzinfo=timezone.utc)
     small_id = uuid.UUID("00000000-0000-0000-0000-000000000001")
@@ -139,6 +142,7 @@ def test_list_sources_orders_same_created_at_by_id_desc(
         db_session.add(
             Source(
                 id=source_id,
+                user_id=user.id,
                 source_type="file",
                 title=title,
                 language="en",

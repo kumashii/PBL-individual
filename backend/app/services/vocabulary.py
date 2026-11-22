@@ -2,6 +2,7 @@
 
 API の入口（app/api/vocabulary.py）からも、テストからも呼べるようにする（docs/workflow-rules.md「コードの書き方」）。
 保存の確定（commit）はしない。入口がまとめて行う。
+どの関数も、ログイン中の利用者（user_id）の分だけを扱う（issue #37）。
 """
 
 import uuid
@@ -29,6 +30,7 @@ class SaveResult:
 def save_item(
     session: Session,
     *,
+    user_id: uuid.UUID,
     word: str,
     definition: str | None,
     pronunciation: str | None,
@@ -42,13 +44,14 @@ def save_item(
     except dictionary.InvalidWord as exc:
         raise InvalidVocabularyInput(str(exc)) from exc
 
-    resolved_source_id = _resolve_source_id(session, source_id, cue_id)
+    resolved_source_id = _resolve_source_id(session, user_id, source_id, cue_id)
 
-    existing = _find_same(session, normalized, cue_id)
+    existing = _find_same(session, user_id, normalized, cue_id)
     if existing is not None:
         return SaveResult(item=existing, created=False)
 
     item = VocabularyItem(
+        user_id=user_id,
         word=normalized,
         definition=_blank_to_none(definition),
         pronunciation=_blank_to_none(pronunciation),
@@ -64,17 +67,19 @@ def save_item(
             session.add(item)
             session.flush()
     except IntegrityError:
-        existing = _find_same(session, normalized, cue_id)
+        existing = _find_same(session, user_id, normalized, cue_id)
         if existing is None:
             raise
         return SaveResult(item=existing, created=False)
     return SaveResult(item=item, created=True)
 
 
-def list_items(session: Session) -> list[VocabularyItem]:
+def list_items(session: Session, user_id: uuid.UUID) -> list[VocabularyItem]:
     return list(
         session.scalars(
-            select(VocabularyItem).order_by(
+            select(VocabularyItem)
+            .where(VocabularyItem.user_id == user_id)
+            .order_by(
                 VocabularyItem.created_at.desc(),
                 VocabularyItem.id.desc(),
             )
@@ -82,10 +87,10 @@ def list_items(session: Session) -> list[VocabularyItem]:
     )
 
 
-def delete_item(session: Session, item_id: uuid.UUID) -> bool:
-    """1 件を消す。見つからなければ False。"""
+def delete_item(session: Session, user_id: uuid.UUID, item_id: uuid.UUID) -> bool:
+    """1 件を消す。見つからない・他人の分なら False（他人の ID があるかを外に漏らさないため）。"""
     item = session.get(VocabularyItem, item_id)
-    if item is None:
+    if item is None or item.user_id != user_id:
         return False
     session.delete(item)
     return True
@@ -93,29 +98,44 @@ def delete_item(session: Session, item_id: uuid.UUID) -> bool:
 
 def _resolve_source_id(
     session: Session,
+    user_id: uuid.UUID,
     source_id: uuid.UUID | None,
     cue_id: uuid.UUID | None,
 ) -> uuid.UUID | None:
-    """出典を確かめ、保存する source_id を決める。"""
+    """出典を確かめ、保存する source_id を決める。出典にできるのは自分のソースだけ。
+
+    他人のソースやセリフは、無いときと同じ扱いにする（あるかどうかを外に漏らさないため）。
+    """
     if cue_id is not None:
         cue = session.get(SubtitleCue, cue_id)
-        if cue is None:
+        if cue is None or cue.source.user_id != user_id:
             raise InvalidVocabularyInput("出典のセリフが見つかりません。")
         if source_id is not None and cue.source_id != source_id:
             raise InvalidVocabularyInput("出典のセリフと動画が対応していません。")
         # セリフがわかれば出典の動画も決まるので、省略されていても埋める。単語帳から学習画面へ戻るのに使う。
         return cue.source_id
-    if source_id is not None and session.get(Source, source_id) is None:
+    if source_id is not None and not _owns_source(session, user_id, source_id):
         raise InvalidVocabularyInput("出典の動画が見つかりません。")
     return source_id
 
 
-def _find_same(session: Session, word: str, cue_id: uuid.UUID | None) -> VocabularyItem | None:
+def _owns_source(session: Session, user_id: uuid.UUID, source_id: uuid.UUID) -> bool:
+    source = session.get(Source, source_id)
+    return source is not None and source.user_id == user_id
+
+
+def _find_same(
+    session: Session,
+    user_id: uuid.UUID,
+    word: str,
+    cue_id: uuid.UUID | None,
+) -> VocabularyItem | None:
     # セリフのない保存（cue_id が NULL）は、一意制約と同じく重複とみなさない。
     if cue_id is None:
         return None
     return session.scalars(
         select(VocabularyItem).where(
+            VocabularyItem.user_id == user_id,
             VocabularyItem.word == word,
             VocabularyItem.cue_id == cue_id,
         )

@@ -1,6 +1,11 @@
 from functools import lru_cache
+from typing import Literal
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# インターネットに出す環境。ログインの設定が無いまま起動させない。
+PUBLIC_ENVS = ("stg", "prod")
 
 
 class Settings(BaseSettings):
@@ -15,6 +20,19 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     # 空なら app.services.dictionary の既定（Free Dictionary API）を使う。
     dictionary_api_base_url: str = ""
+    # どこで動いているか。local（手元）/ test（pytest）/ stg / prod。
+    app_env: Literal["local", "test", "stg", "prod"] = "local"
+    # Neon Auth の Auth URL（例: https://ep-xxx.neonauth.<地域>.aws.neon.tech/neondb/auth）。
+    # API はここから公開鍵（JWKS）を取り、ログインの通行証（JWT）を確かめる。
+    # 空だと、どの通行証も確かめられないので、ログインが要る API はすべて 401 になる。
+    neon_auth_base_url: str = ""
+
+    @model_validator(mode="after")
+    def _require_auth_in_public_envs(self) -> "Settings":
+        # stg / prod で Auth URL が無いと、誰もログインできない。気づかずに公開しないよう、起動で止める。
+        if self.app_env in PUBLIC_ENVS and not self.neon_auth_base_url.strip():
+            raise ValueError(f"APP_ENV={self.app_env} では NEON_AUTH_BASE_URL が必要です。")
+        return self
 
 
 @lru_cache

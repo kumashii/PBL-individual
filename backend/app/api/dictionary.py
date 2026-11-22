@@ -1,7 +1,8 @@
 from dataclasses import asdict
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 
+from app.api.deps import current_user
 from app.api.errors import ApiError
 from app.schemas import DictionaryEntryRead
 from app.services import dictionary
@@ -12,7 +13,9 @@ router = APIRouter()
 RAW_WORD_MAX_LENGTH = 100
 
 
-@router.get("/dictionary", response_model=DictionaryEntryRead)
+# ログイン必須。ログインなしで使えると、外部の辞書 API へのただ乗りの窓口になるため（issue #37）。
+# 利用者ごとのデータは無いので、利用者は確かめるだけで使わない。
+@router.get("/dictionary", response_model=DictionaryEntryRead, dependencies=[Depends(current_user)])
 def get_word(word: str = Query(max_length=RAW_WORD_MAX_LENGTH)) -> DictionaryEntryRead:
     try:
         normalized = dictionary.normalize_word(word)

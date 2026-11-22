@@ -4,9 +4,10 @@ import uuid
 from fastapi import APIRouter, Depends, Response
 from sqlalchemy.orm import Session
 
+from app.api.deps import current_user
 from app.api.errors import ApiError
 from app.database import get_session
-from app.models import VocabularyItem
+from app.models import User, VocabularyItem
 from app.schemas import (
     VocabularyDeleted,
     VocabularyItemCreate,
@@ -23,11 +24,13 @@ logger = logging.getLogger("vocabulary")
 def create_vocabulary_item(
     payload: VocabularyItemCreate,
     response: Response,
+    user: User = Depends(current_user),
     session: Session = Depends(get_session),
 ) -> VocabularyItem:
     try:
         result = vocabulary.save_item(
             session,
+            user_id=user.id,
             word=payload.word,
             definition=payload.definition,
             pronunciation=payload.pronunciation,
@@ -50,17 +53,21 @@ def create_vocabulary_item(
 
 
 @router.get("/vocabulary", response_model=VocabularyList)
-def list_vocabulary(session: Session = Depends(get_session)) -> VocabularyList:
-    items = vocabulary.list_items(session)
+def list_vocabulary(
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> VocabularyList:
+    items = vocabulary.list_items(session, user.id)
     return VocabularyList(items=[VocabularyItemRead.model_validate(item) for item in items])
 
 
 @router.delete("/vocabulary/{item_id}", response_model=VocabularyDeleted)
 def delete_vocabulary_item(
     item_id: uuid.UUID,
+    user: User = Depends(current_user),
     session: Session = Depends(get_session),
 ) -> VocabularyDeleted:
-    if not vocabulary.delete_item(session, item_id):
+    if not vocabulary.delete_item(session, user.id, item_id):
         raise ApiError(404, "NOT_FOUND", "指定された単語が見つかりません。")
     session.commit()
     logger.info("vocabulary deleted: id=%s", item_id)

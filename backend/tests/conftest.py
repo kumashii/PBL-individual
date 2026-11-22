@@ -7,14 +7,21 @@
 各テストは 1 つのトランザクションの中で動き、終わったらロールバックする。
 API の中の ``session.commit()`` はセーブポイントの確定になるため、
 テストで保存した行はテスト用の DB にも残らない。
+
+ログイン（issue #37）は、テスト用の Ed25519 の鍵で通行証（JWT）を作って確かめる。
+Neon Auth には接続しない。公開鍵を返す ``app.services.auth.signing_key_for`` を差し替える。
+``client`` は利用者 A としてログインした状態で使う。ログインなしや別の人は、ヘッダーを渡して試す。
 """
 
 import os
-from collections.abc import Iterator
+import time
+from collections.abc import Callable, Iterator
 
+import jwt
 import pytest
 from alembic import command
 from alembic.config import Config
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session
@@ -38,11 +45,24 @@ TEST_DATABASE_URL = _to_test_url(BASE_DATABASE_URL)
 # app.database は import した時点で DATABASE_URL から接続を作る。
 # /api/health も同じ接続を使うため、アプリを import する前にテスト用の DB へ向け直す。
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL.render_as_string(hide_password=False)
+# ログインの設定もテスト用にする。手元の .env に本物の Auth URL があっても使わない。
+TEST_AUTH_BASE_URL = "https://auth.test.invalid/neondb/auth"
+TEST_AUTH_ORIGIN = "https://auth.test.invalid"
+os.environ["NEON_AUTH_BASE_URL"] = TEST_AUTH_BASE_URL
+os.environ["APP_ENV"] = "test"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.database import engine, get_session  # noqa: E402
 from app.main import app  # noqa: E402
+from app.models import User  # noqa: E402
+from app.services import auth  # noqa: E402
+
+# テスト用の鍵。Neon Auth と同じ EdDSA（Ed25519）で署名する。
+TEST_PRIVATE_KEY = Ed25519PrivateKey.generate()
+# 利用者 A（client の既定）と B（他人のデータが見えないことを確かめる相手）。
+USER_A_SUB = "auth-user-a"
+USER_B_SUB = "auth-user-b"
 
 assert engine.url.database == TEST_DATABASE_URL.database, "テスト用の DB 以外には接続しない"
 
@@ -83,6 +103,38 @@ def _prepare_test_database() -> Iterator[None]:
     engine.dispose()
 
 
+def make_token(
+    sub: str = USER_A_SUB,
+    *,
+    key: Ed25519PrivateKey = TEST_PRIVATE_KEY,
+    expires_in: int = 15 * 60,
+    **claims: object,
+) -> str:
+    """Neon Auth と同じ形の通行証を作る。claims で iss / aud / email などを上書きできる。"""
+    now = int(time.time())
+    payload: dict[str, object] = {
+        "sub": sub,
+        "email": f"{sub}@example.com",
+        "name": sub,
+        "iat": now,
+        "exp": now + expires_in,
+        "iss": TEST_AUTH_ORIGIN,
+        "aud": TEST_AUTH_ORIGIN,
+    }
+    payload.update(claims)
+    return jwt.encode(payload, key, algorithm="EdDSA", headers={"kid": "test-key"})
+
+
+def auth_header(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture(autouse=True)
+def _test_signing_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """公開鍵を Neon Auth から取らず、テスト用の鍵の公開鍵を返す。"""
+    monkeypatch.setattr(auth, "signing_key_for", lambda _token: TEST_PRIVATE_KEY.public_key())
+
+
 @pytest.fixture
 def db_session() -> Iterator[Session]:
     """テストごとのセッション。終わったら外側のトランザクションをロールバックする。"""
@@ -103,8 +155,26 @@ def db_session() -> Iterator[Session]:
 
 
 @pytest.fixture
-def client(db_session: Session) -> Iterator[TestClient]:
-    """API が db_session を使うように差し替えた TestClient。"""
+def user(db_session: Session) -> User:
+    """利用者 A。client の通行証の sub と同じ。テストで行を直接入れるときの持ち主にする。"""
+    row = User(auth_user_id=USER_A_SUB, email=f"{USER_A_SUB}@example.com", name=USER_A_SUB)
+    db_session.add(row)
+    db_session.commit()
+    return row
+
+
+@pytest.fixture
+def other_user(db_session: Session) -> User:
+    """利用者 B。"""
+    row = User(auth_user_id=USER_B_SUB, email=f"{USER_B_SUB}@example.com", name=USER_B_SUB)
+    db_session.add(row)
+    db_session.commit()
+    return row
+
+
+@pytest.fixture
+def anon_client(db_session: Session) -> Iterator[TestClient]:
+    """API が db_session を使うように差し替えた TestClient。通行証は付けない。"""
 
     def override_get_session() -> Iterator[Session]:
         yield db_session
@@ -115,3 +185,15 @@ def client(db_session: Session) -> Iterator[TestClient]:
             yield test_client
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def client(anon_client: TestClient, user: User) -> TestClient:
+    """利用者 A としてログインした TestClient。"""
+    anon_client.headers.update(auth_header(make_token(USER_A_SUB)))
+    return anon_client
+
+
+@pytest.fixture
+def token_factory() -> Callable[..., str]:
+    return make_token
