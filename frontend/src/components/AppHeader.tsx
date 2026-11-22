@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { useVocabulary } from "@/components/VocabularyProvider";
 
 export function AppHeader() {
-  const { items, loading } = useVocabulary();
+  const { items, loading, error } = useVocabulary();
   const pathname = usePathname();
 
   return (
@@ -24,10 +24,16 @@ export function AppHeader() {
           aria-current={pathname === "/vocabulary" ? "page" : undefined}
         >
           単語帳
-          {/* 読み込み中は 0 と見せない。保存してあるのに 0 と出ると、消えたと勘違いされるため。 */}
-          <span className="header-count" aria-label={loading ? undefined : `保存済み ${items.length} 語`}>
-            {loading ? "…" : items.length}
-          </span>
+          {/* 読み込み中と、一覧を取れなかったときは 0 と見せない。保存してあるのに 0 と出ると、消えたと勘違いされるため。 */}
+          {error ? (
+            <span className="header-count header-count-error" title={error} aria-label={error}>
+              !
+            </span>
+          ) : (
+            <span className="header-count" aria-label={loading ? undefined : `保存済み ${items.length} 語`}>
+              {loading ? "…" : items.length}
+            </span>
+          )}
         </Link>
       </nav>
     </header>

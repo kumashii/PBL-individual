@@ -331,9 +331,9 @@
 - **issue**: [#6](https://github.com/kumashii/PBL-individual/issues/6)
 - **プルリクエスト**: [#35](https://github.com/kumashii/PBL-individual/pull/35)
 - **何をしたか**:
-  単語帳を作った（FR-005）。マイグレーション `0003_vocabulary_items` で表を足し、保存・一覧・削除の API を作った。同じ字幕行の同じ単語は、一意制約（`word`, `cue_id`）で二重に保存しない。二重に保存しようとしたときはエラーにせず、すでにある 1 件を HTTP 200 で返す。学習画面のポップアップの「単語帳に保存」で、単語・意味（ポップアップに出た品詞ごとの語釈すべて）・発音・出てきたセリフ・出典を保存する。単語帳画面 `/vocabulary` を作り、一覧、出典の学習画面を開く（出てきた行に印を付ける）、削除ができるようにした。ヘッダーを全画面共通にし、保存済みの単語数を出すようにした。二重保存の判定（同じ単語＋同じ字幕行）、二重保存時の表示（「保存済み」）、意味の残し方（ポップアップに出た分すべて）は、オーナーに選んでもらった。このファイルでは、PR #33 の節をマージ済みに直した。
+  単語帳を作った（FR-005）。マイグレーション `0003_vocabulary_items` で表を足し、保存・一覧・削除の API を作った。同じ字幕行の同じ単語は、一意制約（`word`, `cue_id`）で二重に保存しない。二重に保存しようとしたときはエラーにせず、すでにある 1 件を HTTP 200 で返す。学習画面のポップアップの「単語帳に保存」で、単語・意味（ポップアップに出た品詞ごとの語釈すべて）・発音・出てきたセリフ・出典を保存する。単語帳画面 `/vocabulary` を作り、一覧、出典の学習画面を開く（出てきた行に印を付ける）、削除ができるようにした。ヘッダーを全画面共通にし、保存済みの単語数を出すようにした。二重保存の判定（同じ単語＋同じ字幕行）、二重保存時の表示（「保存済み」）、意味の残し方（ポップアップに出た分すべて）は、オーナーに選んでもらった。このファイルでは、PR #33 の節をマージ済みに直した。レビューを受けて、保存・一覧・削除の中身を `app/services/vocabulary.py` に移し、入口を薄くした。設計書の単語の長さの上限（整形後 64 文字）、出典の行と再生中の行が重なったときの見せ方、ヘッダーの件数を取れなかったときの表示（「!」）も直した。
 - **追加したファイル**:
-  - `backend/alembic/versions/0003_vocabulary_items_create_vocabulary_items_table.py`、`backend/app/api/vocabulary.py`、`backend/tests/test_vocabulary.py`
+  - `backend/alembic/versions/0003_vocabulary_items_create_vocabulary_items_table.py`、`backend/app/api/vocabulary.py`、`backend/app/services/vocabulary.py`、`backend/tests/test_vocabulary.py`
   - `frontend/src/app/vocabulary/page.tsx`、`frontend/src/components/AppHeader.tsx`、`frontend/src/components/VocabularyProvider.tsx`、`frontend/src/components/VocabularyList.tsx`、`frontend/src/lib/dictionary.ts`
 - **変更したファイル**:
   - `backend/app/models.py`、`backend/app/schemas.py`、`backend/app/main.py`
@@ -342,6 +342,6 @@
 - **なぜ**:
   調べた単語を、出てきたセリフと一緒に残し、あとから見直せるようにするため（issue #6）。ここまでで MVP（FR-001〜FR-005）がそろう。
 - **どう確かめたか**:
-  型チェック（`tsc --noEmit`）と `pytest`（`150 passed, 1 warning`）が通ることを確認した。マイグレーションは開発用の DB に当て、戻して当て直せることを確かめた。動いているバックエンドで、保存・二重保存・一覧・削除を CORS を含めて確かめた。オーナーが画面で、ポップアップから保存すると単語帳に出てヘッダーの数が増えること、「保存済み」の表示、再読み込みしても残ること、「開く」で出典の行に印が付くこと、削除できることを確かめた。詳細は [`docs/verification-log.md`](./verification-log.md) の「単語帳（issue #6）」を参照。
+  型チェック（`tsc --noEmit`）と `pytest`（レビュー後の修正のあとで `155 passed, 1 warning`）が通ることを確認した。マイグレーションは開発用の DB に当て、戻して当て直せることを確かめた。動いているバックエンドで、保存・二重保存・一覧・削除を CORS を含めて確かめた。オーナーが画面で、ポップアップから保存すると単語帳に出てヘッダーの数が増えること、「保存済み」の表示、再読み込みしても残ること、「開く」で出典の行に印が付くこと、削除できることを確かめた。詳細は [`docs/verification-log.md`](./verification-log.md) の「単語帳（issue #6）」を参照。
 - **つまずいたこと**:
-  ドキュメントを書き足すスクリプトが文字コードのエラーで止まり、最初のコミットに検証ログと `What_I_did.md` が入っていなかった。追加のコミットで足した。
+  ドキュメントを書き足すスクリプトが文字コードのエラーで止まり、最初のコミットに検証ログと `What_I_did.md` が入っていなかった。追加のコミットで足した。また、ほぼ同時の二重保存のテストが、最初は差し替えた関数の書き方の誤りでその処理を通っていなかった。コードをわざと壊してもテストが失敗しなかったことで気づき、直した。

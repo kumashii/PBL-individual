@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import Source, SubtitleCue, VocabularyItem
+from app.services import vocabulary
 
 
 @pytest.fixture
@@ -246,3 +247,83 @@ def test_same_word_without_cue_can_be_saved_twice(db_session: Session) -> None:
     db_session.commit()
 
     assert len(db_session.scalars(select(VocabularyItem)).all()) == 2
+
+
+# app.services.vocabulary（API を通さずに呼ぶ）
+
+
+def _save(db_session: Session, source: Source, word: str = "hello") -> vocabulary.SaveResult:
+    cue = source.cues[0]
+    return vocabulary.save_item(
+        db_session,
+        word=word,
+        definition="名詞: A greeting.",
+        pronunciation=None,
+        source_sentence=cue.text,
+        source_id=None,
+        cue_id=cue.id,
+    )
+
+
+def test_save_item_creates_without_commit(db_session: Session, source_with_cues: Source) -> None:
+    result = _save(db_session, source_with_cues, word="Hello")
+
+    assert result.created is True
+    assert result.item.word == "hello"
+    assert result.item.source_id == source_with_cues.id
+    # commit は入口が行う。ここではまだ確定していないが、同じセッションからは見える。
+    assert db_session.in_transaction()
+    assert db_session.scalars(select(VocabularyItem)).one().id == result.item.id
+
+
+def test_save_item_returns_existing_for_same_word_and_cue(
+    db_session: Session, source_with_cues: Source
+) -> None:
+    first = _save(db_session, source_with_cues)
+    second = _save(db_session, source_with_cues)
+
+    assert second.created is False
+    assert second.item.id == first.item.id
+
+
+def test_save_item_returns_existing_when_unique_constraint_hits(
+    db_session: Session, source_with_cues: Source, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = _save(db_session, source_with_cues)
+    # ほぼ同時の 2 回目を再現する。最初の重複確認では「まだ無い」と答えさせ、一意制約で弾かせる。
+    real_find_same = vocabulary._find_same
+    calls: list[str] = []
+
+    def find_same_first_misses(session: Session, word: str, cue_id: uuid.UUID | None) -> VocabularyItem | None:
+        calls.append(word)
+        if len(calls) == 1:
+            return None
+        return real_find_same(session, word, cue_id)
+
+    monkeypatch.setattr(vocabulary, "_find_same", find_same_first_misses)
+
+    second = _save(db_session, source_with_cues)
+
+    assert second.created is False
+    assert second.item.id == first.item.id
+    # 1 回目の確認で見逃し、一意制約で弾かれてから、もう一度確かめている。
+    assert calls == ["hello", "hello"]
+    # 弾かれた書き込みだけが取り消され、先に保存した 1 件は残っている。
+    assert len(db_session.scalars(select(VocabularyItem)).all()) == 1
+
+
+def test_save_item_rejects_invalid_word(db_session: Session) -> None:
+    with pytest.raises(vocabulary.InvalidVocabularyInput):
+        vocabulary.save_item(
+            db_session,
+            word="123",
+            definition=None,
+            pronunciation=None,
+            source_sentence=None,
+            source_id=None,
+            cue_id=None,
+        )
+
+
+def test_delete_item_returns_false_when_missing(db_session: Session) -> None:
+    assert vocabulary.delete_item(db_session, uuid.uuid4()) is False

@@ -85,6 +85,10 @@ body {
   border-radius: 999px;
 }
 
+.header-count-error {
+  background: var(--color-red);
+}
+
 .main {
   margin: 0 auto;
   padding: 24px 16px 48px;
@@ -402,6 +406,11 @@ button.cue-time:focus-visible {
   outline: 3px solid var(--color-blue);
   outline-offset: 2px;
   border-radius: 4px;
+}
+
+/* 出典の行がちょうど再生中の行になったときも、出典の印（青の破線）が見えるようにする。 */
+.cue.is-current.is-target {
+  border-color: var(--color-blue);
 }
 
 .cue.is-current .cue-time {
