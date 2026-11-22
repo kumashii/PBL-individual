@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 
+import { isAuthApiError } from "@neon/auth/next";
+
 import { authClient } from "@/lib/auth/client";
 
 type Mode = "sign-in" | "sign-up";
@@ -10,6 +12,7 @@ type Mode = "sign-in" | "sign-up";
 const PASSWORD_MIN_LENGTH = 8;
 
 // Neon Auth（Better Auth）のエラーコードを、利用者向けの日本語にする。知らないコードは汎用の文にする。
+// SDK は失敗を例外（AuthApiError）で返す。そのとき元のコードは error.error.code に残る（error.code は SDK がまとめた別の名前）。
 const ERROR_MESSAGES: Record<string, string> = {
   INVALID_EMAIL_OR_PASSWORD: "メールアドレスかパスワードが違います。",
   INVALID_EMAIL: "メールアドレスの形を確かめてください。",
@@ -50,8 +53,8 @@ export function AuthForm({ mode }: { mode: Mode }) {
       }
       // 画面を読み込み直し、ログインの Cookie を付けたうえでトップを開く（単語帳などもその人の分を取り直す）。
       window.location.assign("/");
-    } catch {
-      setError("ログインのサービスにつながりませんでした。時間をおいて、もう一度試してください。");
+    } catch (caught) {
+      setError(describeError(caught));
     } finally {
       setSubmitting(false);
     }
@@ -108,6 +111,15 @@ export function AuthForm({ mode }: { mode: Mode }) {
       </section>
     </main>
   );
+}
+
+function describeError(caught: unknown): string {
+  if (isAuthApiError(caught)) {
+    const original = (caught as { error?: { code?: unknown } }).error?.code;
+    return (typeof original === "string" && ERROR_MESSAGES[original]) || describeStatus(caught.status);
+  }
+  // 応答が無い（画面のサーバーや Neon Auth に届かない）。
+  return "ログインのサービスにつながりませんでした。時間をおいて、もう一度試してください。";
 }
 
 function describeStatus(status: number | undefined): string {
