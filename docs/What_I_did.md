@@ -199,7 +199,7 @@
 
 - **日付**: 2026-11-22
 - **issue**: [#26](https://github.com/kumashii/PBL-individual/issues/26)
-- **プルリクエスト**: [#27](https://github.com/kumashii/PBL-individual/pull/27)
+- **プルリクエスト**: [#27](https://github.com/kumashii/PBL-individual/pull/27)（マージ済み、2026-11-22）
 - **何をしたか**:
   `docs/workflow-rules.md` に「コードの書き方」の章を足した。処理の分け方（バックエンド）、マイグレーション、コメントの3つの小節を書いた。あわせて `AGENTS.md` の「必ず守ること」に2行足し、バージョンを 0.7 から 0.8 にした。このファイルでは、PR #22 の節をマージ済みに直した。
 - **追加したファイル**:
@@ -219,7 +219,7 @@
 
 - **日付**: 2026-11-21
 - **issue**: [#23](https://github.com/kumashii/PBL-individual/issues/23)（親 issue [#3](https://github.com/kumashii/PBL-individual/issues/3)）
-- **プルリクエスト**: [#25](https://github.com/kumashii/PBL-individual/pull/25)
+- **プルリクエスト**: [#25](https://github.com/kumashii/PBL-individual/pull/25)（マージ済み、2026-11-22）
 - **何をしたか**:
   英語字幕を取り込んで DB に保存する API を作った（FR-001 / FR-002 のバックエンド）。マイグレーションで `subtitle_cues` 表を追加した。`POST /api/sources/youtube` は、YouTube の URL か動画 ID から英語字幕を取って保存する。人が付けた字幕を優先し、無ければ自動生成の字幕を使う。タイトルは oEmbed で取り、取れないときは動画 ID にする。`POST /api/sources/files` は、`.srt` / `.vtt`（UTF-8、2MB まで）を自前のパーサで解析して保存する。`GET /api/sources/{source_id}` は、ソースと字幕を返す。失敗したときは、設計書 7 章の形式で、原因ごとに日本語のメッセージを返す。自動テストは 74 件増えて 88 件になった。レビューを受けて、`/v/ID` 形式と `music.youtube.com` の URL のテストを足した。画面は issue #24 で作る。このファイルでは、PR #22 の節をマージ済みに直した。
 - **追加したファイル**:
@@ -235,3 +235,27 @@
   `docker compose exec backend pytest` で `88 passed, 1 warning` を確認した。テストでは YouTube に接続せず、差し替えている。わざとバグを入れて、テストが失敗することも確かめた。手でも、本物の YouTube 2 本、サンプルの `.srt` / `.vtt`、2MB 弱のファイル、各種のエラー、マイグレーションの戻しとやり直しを確認した。詳細は [`docs/verification-log.md`](./verification-log.md) の「字幕の取り込み API（issue #23）」を参照。
 - **つまずいたこと**:
   `subtitle_cues` には `text` という列がある。そのため、モデルのクラスの中で SQLAlchemy の `text()` 関数が列の名前に隠れてしまう。このクラスでは別名の `sql_text` を使った。また、YouTube の字幕の本文には改行や `&amp;` が入るので、ファイルのパーサと同じ方法で整えるようにした。
+
+---
+
+## トップ画面から字幕を取り込めるようにする（PR #28）
+
+- **日付**: 2026-11-22
+- **issue**: [#24](https://github.com/kumashii/PBL-individual/issues/24)（親 issue [#3](https://github.com/kumashii/PBL-individual/issues/3)）
+- **プルリクエスト**: [#28](https://github.com/kumashii/PBL-individual/pull/28)
+- **何をしたか**:
+  トップ画面の仮のフォームを外し、YouTube の URL 入力と字幕ファイルの選択から字幕を取り込めるようにした（FR-001 / FR-002 の画面）。取り込み中はボタンを押せなくして「取り込み中…」と出す。成功したら「○件の字幕を保存しました（タイトル）。」と出し、一覧を取り直して、取り込んだものを強調する。失敗したら、API が返す原因ごとの日本語を出す。字幕が取れない動画では、ファイル読み込みの案内を添える。ファイルは、送る前に拡張子と 2MB を画面でも確かめる。見た目は白基調で、緑の厚みのあるボタンにした。このファイルでは、PR #25 と PR #27 の節をマージ済みに直した。
+- **追加したファイル**:
+  - `frontend/src/components/SourceImportPanel.tsx`、`frontend/src/components/YoutubeImportForm.tsx`、`frontend/src/components/SubtitleFileImportForm.tsx`、`frontend/src/components/SourceList.tsx`
+  - `frontend/src/lib/importMessages.ts`
+- **変更したファイル**:
+  - `frontend/src/app/page.tsx`、`frontend/src/app/globals.css`、`frontend/src/lib/api.ts`
+  - `docs/design.md`、`docs/verification-log.md`、`docs/What_I_did.md`、`README.md`
+- **削除したファイル**:
+  - `frontend/src/components/ProvisionalSourceForm.tsx`（仮の API とそのテストは残した）
+- **なぜ**:
+  #23 で作った取り込みの API を、画面から使えるようにするため（issue #24）。
+- **どう確かめたか**:
+  型チェック（`tsc --noEmit`）と `pytest`（`88 passed, 1 warning`）が通ることを確認した。オーナーが画面から本物の YouTube の URL を取り込み、タイトルが表示されることを確かめた。ログでは、自動生成の字幕が使われていた。オーナーが画面から `sample.srt` と `sample.vtt` を取り込み、どちらも 3 行が正しく保存されたことを、ログと DB で確かめた。画面が呼ぶ API は、CORS を含めてコマンドで確かめた。詳細は [`docs/verification-log.md`](./verification-log.md) の「トップ画面の字幕の取り込み（issue #24）」を参照。
+- **つまずいたこと**:
+  ブラウザを自動で操作する手段が使えなかったため、画面の操作はオーナーに手で行ってもらい、結果はバックエンドのログで突き合わせた。

@@ -20,7 +20,7 @@ docker compose up --build
 
 | サービス | URL | 説明 |
 |----------|-----|------|
-| frontend | http://localhost:3000 | トップページ（仮の表示名フォームと一覧） |
+| frontend | http://localhost:3000 | トップページ（YouTube の URL とファイルから字幕を取り込み、一覧を表示） |
 | backend | http://localhost:8000/api/health | ヘルスチェック（FastAPI） |
 | db | localhost:5432 | PostgreSQL |
 
@@ -62,7 +62,7 @@ curl -fsS -X POST http://localhost:8000/api/sources \
 curl -fsS http://localhost:8000/api/sources
 ```
 
-`POST /api/sources` は HTTP 201 で保存した 1 件を返します。`GET /api/sources` は `{"items":[...]}` を、新しい順で返します。トップページ http://localhost:3000 のフォームから同じ操作ができます。送信すると、その表示名が一覧に出ます。
+`POST /api/sources` は HTTP 201 で保存した 1 件を返します。`GET /api/sources` は `{"items":[...]}` を、新しい順で返します。これは疎通確認用の仮の API で、画面からは使いません（トップページの一覧は `GET /api/sources` を使います）。
 
 空の表示名や、空白を除いて 500 文字を超える表示名は HTTP 400 です。
 
@@ -84,6 +84,8 @@ curl -fsS -F file=@backend/tests/fixtures/sample.srt http://localhost:8000/api/s
 # ソースと字幕を取得する（{source_id} は上の応答の id）
 curl -fsS http://localhost:8000/api/sources/{source_id}
 ```
+
+トップページ http://localhost:3000 からも、URL の入力とファイルの選択で同じ取り込みができます。成功すると件数が表示され、一覧に追加されます。
 
 取り込みに成功すると HTTP 201 で、保存したソースと `cue_count`（保存した字幕の行数）を返します。字幕が取れない動画は HTTP 422 `YOUTUBE_TRANSCRIPT_UNAVAILABLE`、対応していない形式は HTTP 400 `UNSUPPORTED_SUBTITLE_FORMAT`、2MB を超えるファイルは HTTP 413 `FILE_TOO_LARGE` です。YouTube の字幕取得は非公式のライブラリを使うため、取れないときは字幕ファイルを使ってください。何度も続けて取得すると、YouTube に一時的に止められることがあります。
 
@@ -139,6 +141,5 @@ docker compose up --build
 
 ## この段階で入れていないもの
 
-- 字幕の取り込み（YouTube・ファイル）は API だけで、画面はまだありません（issue #24）。
-- 学習画面、単語帳（FR-003 以降）。
-- トップページのフォームは表示名の保存と一覧だけです。
+- 学習画面、単語帳（FR-003 以降）。取り込んだ字幕は、いまはトップページの一覧と `GET /api/sources/{source_id}` で確認します。
+- ヘッダーの連続学習日数と XP（NFR-008）。

@@ -604,8 +604,11 @@ Response:
 
 | モジュール | 責務 |
 |------------|------|
-| `app/page` | トップ画面。現時点は仮の表示名の入力と一覧。URL入力とファイル選択は FR-001 / FR-002 で置き換える |
-| `components/ProvisionalSourceForm` | 仮の表示名の入力と、保存結果の一覧 |
+| `app/page` | トップ画面。見出しと `SourceImportPanel` を置く |
+| `components/SourceImportPanel` | トップ画面の状態（取り込み中か、結果のメッセージ、一覧）を持ち、下の3つをつなぐ。取り込みは同時に1つだけにする |
+| `components/YoutubeImportForm` | YouTube の URL（または動画 ID）の入力と送信 |
+| `components/SubtitleFileImportForm` | 字幕ファイル（.srt / .vtt）の選択と送信 |
+| `components/SourceList` | 取り込んだソースの一覧（種類、タイトル、日時）。直前に取り込んだものを強調する |
 | `app/study/[sourceId]/page` | 学習画面（プレイヤー、字幕一覧、単語ポップアップ） |
 | `app/vocabulary/page` | 単語帳一覧 |
 | `components/YoutubePlayer` | YouTube IFrame Player のラップ。再生位置の通知とシーク |
@@ -613,7 +616,8 @@ Response:
 | `components/WordPopup` | 意味・発音・（FR-010 実装後は）カタカナ読みの表示と保存 |
 | `components/GrammarPanel` | セリフの文法解説の表示（FR-011 実装時） |
 | `components/AiUsageCounter` | AI 使用回数と上限の表示（FR-012 実装時） |
-| `lib/api` | バックエンド API クライアント。現時点は sources の作成と一覧 |
+| `lib/api` | バックエンド API クライアント。現時点は sources の一覧、YouTube とファイルの取り込み。エラーは `code` と `status` を持つ `ApiError` にそろえる |
+| `lib/importMessages` | 取り込みのエラーを画面に出す日本語にする。送る前のファイルの確認（形式と 2MB） |
 
 ---
 
@@ -625,7 +629,7 @@ Response:
 
 #### トップ画面（`/`）
 
-現時点のトップ画面は、疎通確認用の仮フォームである。表示名を入力して送信すると `POST /api/sources` で保存し、`GET /api/sources` の結果を一覧に出す。下のワイヤーフレームは FR-001 / FR-002 実装後の目標であり、この段階では作らない。
+トップ画面では、YouTube の URL かファイルから英語字幕を取り込む（FR-001 / FR-002）。下のワイヤーフレームのうち、ヘッダーの連続学習日数・XP・単語帳への導線は、それぞれの機能を作るときに足す（現時点では出さない）。
 
 ```
 ┌─────────────────────────────────────────────┐
@@ -640,6 +644,13 @@ Response:
 │ （エラー時はここに理由を表示する）              │
 └─────────────────────────────────────────────┘
 ```
+
+- YouTube は `POST /api/sources/youtube`、ファイルは `POST /api/sources/files` を呼ぶ
+- 取り込み中は、両方のボタンと入力を押せなくし、押したボタンの文字を「取り込み中…」にする
+- 成功したら「○件の字幕を保存しました（タイトル）。」と出し、`GET /api/sources` で一覧を取り直す。直前に取り込んだものは一覧で強調する。学習画面への移動は issue #4 で付ける
+- 失敗したら、API の `error.message`（原因ごとの日本語）を出す。字幕が取れない動画では、ファイル読み込みの案内を添える。サーバーに届かないとき、サーバー内部のエラーのときは、次にどうすればよいかがわかる文に置き換える
+- ファイルは、送る前に拡張子（.srt / .vtt）と大きさ（2MB）を画面で確かめる。大きなファイルを無駄に送らないため。最終的な確認はバックエンドが行う
+- 仮のフォーム（表示名の保存）は画面から外した。仮の API（3.10）とそのテストは残す
 
 #### 学習画面（`/study/[sourceId]`）
 
@@ -690,7 +701,7 @@ Response:
 | 学習画面 | `/study/[sourceId]` | FR-003, FR-004, FR-005（保存）。MVP 後は FR-010, FR-011, FR-012 |
 | 単語帳 | `/vocabulary` | FR-005（一覧・削除・出典へ戻る）。MVP 後は FR-010（カタカナ） |
 
-上表は目標の対応である。FR-001 と FR-002 の API（3.2〜3.4）は実装済みである。現時点の `/` は仮の表示名フォームと一覧だけを持ち、URL 入力とファイル選択の画面は issue #24 で作る。
+上表は目標の対応である。`/` の FR-001 と FR-002（URL 入力とファイル選択）は実装済みである。学習画面と単語帳は未実装である。
 
 ### 5.3 プレイヤーと字幕の同期
 
@@ -924,12 +935,16 @@ PBL-individual/
 │       │   └── vocabulary/
 │       │       └── page.tsx
 │       ├── components/
-│       │   ├── ProvisionalSourceForm.tsx
+│       │   ├── SourceImportPanel.tsx
+│       │   ├── YoutubeImportForm.tsx
+│       │   ├── SubtitleFileImportForm.tsx
+│       │   ├── SourceList.tsx
 │       │   ├── YoutubePlayer.tsx
 │       │   ├── CueList.tsx
 │       │   └── WordPopup.tsx
 │       └── lib/
-│           └── api.ts
+│           ├── api.ts
+│           └── importMessages.ts
 └── backend/
     ├── Dockerfile
     ├── docker-entrypoint.sh
@@ -1090,7 +1105,7 @@ volumes:
 2. フロントエンドが `POST /api/sources/youtube` を呼び出す
 3. バックエンドが動画IDを正規化し、字幕取得サービスを呼び出す
 4. 取得成功時、`sources` と `subtitle_cues` を保存する
-5. フロントエンドは返却された `id` で学習画面へ遷移する
+5. フロントエンドは返却された `id` で学習画面へ遷移する（現時点はトップ画面に件数と一覧を出す。遷移は issue #4 で付ける）
 6. 学習画面が `GET /api/sources/{id}` で字幕を読み込み、プレイヤーと同期する
 
 ### 14.2 字幕ファイルを読み込む
@@ -1098,7 +1113,7 @@ volumes:
 1. ユーザーがファイルを選択する
 2. フロントエンドが `POST /api/sources/files` で multipart 送信する
 3. バックエンドが形式・サイズを検証し、パーサでキューに変換する
-4. `sources` と `subtitle_cues` を保存し、学習画面へ遷移する
+4. `sources` と `subtitle_cues` を保存し、学習画面へ遷移する（現時点はトップ画面に件数と一覧を出す。遷移は issue #4 で付ける）
 
 ### 14.3 単語を調べて保存する
 
@@ -1121,6 +1136,8 @@ volumes:
 8. フロントエンドは解説と、`GET /api/ai/usage`（またはレスポンス内の `usage`）を画面に表示する
 
 ### 14.5 仮の表示名を保存する（疎通確認）
+
+仮のフォームは issue #24 で画面から外した。API（3.10）は残しているので、`curl` などから同じ流れを確かめられる。
 
 1. ユーザーがトップ画面のフォームに表示名を入力する
 2. フロントエンドが `POST /api/sources` を呼び出す
@@ -1194,3 +1211,4 @@ backend コンテナの中で実行する。DB コンテナが起動している
 | 0.7 | 2026-11-21 | Griff | Alembic を採用し、`sources` の初回マイグレーションと仮の `POST /api/sources`・`GET /api/sources` を追加。起動時のマイグレーション適用を追記 |
 | 0.8 | 2026-11-21 | Griff | pytest と httpx を `requirements-dev.txt` で追加。テストを `backend/tests/` に置き、ディレクトリ構成を直した。テスト用 DB とロールバックの仕組み（16 章）を追記 |
 | 0.9 | 2026-11-21 | Griff | `subtitle_cues` のマイグレーション（0002）、`POST /api/sources/youtube`・`POST /api/sources/files`・`GET /api/sources/{source_id}` の詳細（URL の形、字幕の優先順、タイトル、エラーの message、解析の規則）を追記。技術スタックの版、タイムアウト、テストでの外部サービスの差し替え（16.4）を追記 |
+| 0.10 | 2026-11-22 | Griff | トップ画面（5.1）を URL 入力とファイル選択に置き換えた。取り込み中・成功・失敗の表示と、送る前のファイルの確認を追記。フロントエンドのモジュール（4.2）とディレクトリ構成を更新し、仮のフォームを外した |
