@@ -849,7 +849,7 @@ Response:
 ログインは Neon Auth（Managed Better Auth。Free プランで 60,000 MAU まで、カード不要）に任せる（FR-009、TBD-002 は 2026-11-22 に「必要」と確定）。アプリはパスワードを持たない。
 
 - **画面（Next.js）**: `@neon/auth` でログインする。ログインの Cookie は画面の住所（`/api/auth/[...path]`）に置く。ログインしていなければ、`proxy.ts` がどの画面もログイン画面へ移す。ログイン方法はメールアドレスとパスワード
-- **画面から API へ**: 画面と API は住所が違うので、Cookie ではなく JWT を `Authorization: Bearer <JWT>` で渡す。JWT は `authClient.token()`（`/api/auth/token`）から取る。`authClient.getSession()` の `data.session.token` は、Cookie のキャッシュから返るときは JWT ではなくセッション ID になるので使わない（手元の検証で確認）。期限は 15 分で、画面は期限の 1 分前まで手元の JWT を使い回し、それより近ければ取り直す。API が 401 を返したら、JWT を取り直して 1 回だけ送り直し、それでも 401 ならログイン画面へ移す
+- **画面から API へ**: 画面と API は住所が違うので、Cookie ではなく JWT を `Authorization: Bearer <JWT>` で渡す。JWT は画面のサーバーの `/api/auth/token` を `fetch` で直接呼んで取る（同じ住所なのでログインの Cookie が付く）。`authClient.getSession()` の `data.session.token` は、Cookie のキャッシュから返るときは JWT ではなくセッション ID になるので使わない。`authClient.token()` も、SDK が `/token` をセッションの取得とみなし、キャッシュがあると JWT の無いセッション情報を返すので使わない（どちらも手元の検証で確認、`@neon/auth` 0.8.2）。期限は 15 分で、画面は期限の 1 分前まで手元の JWT を使い回し、それより近ければ取り直す。API が 401 を返したら、JWT を取り直して 1 回だけ送り直し、それでも 401 ならログイン画面へ移す
 - **API（FastAPI）**: `app.api.deps.current_user`（Depends）が JWT を確かめる
   - 公開鍵は `<NEON_AUTH_BASE_URL>/.well-known/jwks.json`。プロセスの中で 1 時間キャッシュし、知らない `kid` が来たら取り直す。取りに行く待ち時間は 5 秒
   - アルゴリズムは EdDSA（Ed25519）だけを受け付ける

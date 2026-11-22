@@ -511,6 +511,18 @@ PR #38 のレビューで、直さなくてもよい点として 3 つ挙がっ�
 
 ### 見つけて直したこと
 
-- 画面が API に渡す通行証を `getSession()` の `session.token` から取っていた。`authClient.token()`（`/api/auth/token`）に替え、期限の 1 分前までは手元の JWT を使い回す
+- 画面が API に渡す通行証を `getSession()` の `session.token` から取っていた。`/api/auth/token` から取るように替え、期限の 1 分前までは手元の JWT を使い回す（最初は `authClient.token()` を使ったが、下の「画面での確認」で直した）
 - `current_user` が `session.new` / `session.dirty` のときだけ確定していた。新しい利用者の行は `begin_nested` の中で flush 済みで、どちらにも当たらない。条件を付けずに確定するように直した。テストはリクエストのあとに取り消してから確かめる形にし、直す前のコードで失敗することを確かめた
 - ログイン画面が SDK の例外をすべて「つながりませんでした」にしていた。元のコードで日本語のメッセージを選ぶように直した
+
+### 画面での確認（オーナーが操作、2026-11-23）
+
+| 確認 | 結果 |
+|------|------|
+| ログインする | **失敗**。ログインは成功するが、トップ画面からすぐログイン画面に戻された |
+
+画面のサーバーのログでは、ログイン（200）→ `/`（200）→ `/api/auth/token`（200）→ `/auth/sign-in` の順だった。API のログでは `GET /api/vocabulary` が 401 になり、通行証の不正を表す警告が出ていなかった。つまり、画面は `Authorization` を付けずに送っていた。
+
+`@neon/auth` 0.8.2 は、URL に `/token` を含むリクエストを「セッションの取得」とみなす（`deriveBetterAuthMethodFromUrl`）。ブラウザにセッションのキャッシュがあると、`authClient.token()` はネットワークに出ず、キャッシュの `{ session, user }` を返す。そこに `token` は無い。Node で SDK を動かし、先に `getSession()` を呼んでから `token()` を呼ぶと、JWT の無い `{ session, user }` が返ることで再現した。最初に Node で確かめたときはキャッシュが空だったので、見逃していた。
+
+`/api/auth/token` を `fetch` で直接呼ぶように直した。
