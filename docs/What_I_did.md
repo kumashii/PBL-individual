@@ -371,16 +371,16 @@
 - **issue**: [#34](https://github.com/kumashii/PBL-individual/issues/34)
 - **プルリクエスト**: [#38](https://github.com/kumashii/PBL-individual/pull/38)
 - **何をしたか**:
-  英和辞書 EJDict（パブリックドメイン CC0）を `backend/app/data/` に同梱し、単語ポップアップに日本語の意味を出すようにした。`GET /api/dictionary` の応答に `japanese_meanings` を加えた。発音記号は今まで通り Free Dictionary API から取る。英和辞書に載っていれば、英英辞書に無い語（`I'm` など）や英英辞書につながらないときも、日本語の意味を返す。ポップアップでは、日本語の意味があれば英英の語釈は出さず、無ければ「日本語の意味は見つかりませんでした」と添えて英英の語釈を出す。単語帳には日本語の意味を保存する。データの持ち方（ファイルで同梱）、英英の扱い（日本語があれば出さない）、英和に無い語（英英だけ出す）、保存する意味（日本語）は、オーナーに選んでもらった。README にライセンスを書いた。このファイルでは、PR #36 の節をマージ済みに直した。
+  英和辞書 EJDict（パブリックドメイン CC0）を `backend/app/data/` に同梱し、単語ポップアップに日本語の意味を出すようにした。`GET /api/dictionary` の応答に `japanese_meanings` を加えた。発音記号は今まで通り Free Dictionary API から取る。英和辞書に載っていれば、英英辞書に無い語（`I'm` など）や英英辞書につながらないときも、日本語の意味を返す。ポップアップでは、日本語の意味があれば英英の語釈は出さず、無ければ「日本語の意味は見つかりませんでした」と添えて英英の語釈を出す。単語帳には日本語の意味を保存する。データの持ち方（ファイルで同梱）、英英の扱い（日本語があれば出さない）、英和に無い語（英英だけ出す）、保存する意味（日本語）は、オーナーに選んでもらった。README にライセンスを書いた。このファイルでは、PR #36 の節をマージ済みに直した。レビューを受けて、要件定義書 FR-004 の辞書の記述を直し、綴り違いのテストを足し、英英辞書が落ちているときに `world's` のような語で日本語の意味が引けなかった点を直した。
 - **追加したファイル**:
   - `backend/app/services/ejdict.py`、`backend/app/data/ejdict.tsv.gz`、`backend/app/data/EJDICT_LICENSE`、`backend/app/data/README.md`、`backend/tests/test_ejdict.py`
 - **変更したファイル**:
   - `backend/app/services/dictionary.py`、`backend/app/schemas.py`、`backend/tests/test_dictionary.py`
   - `frontend/src/components/WordPopup.tsx`、`frontend/src/lib/api.ts`、`frontend/src/lib/dictionary.ts`、`frontend/src/app/globals.css`
-  - `docs/design.md`、`docs/verification-log.md`、`docs/What_I_did.md`、`README.md`
+  - `docs/design.md`、`docs/requirements.md`、`docs/verification-log.md`、`docs/What_I_did.md`、`README.md`
 - **なぜ**:
   英英辞書の語釈は、英語学習者には読みにくいため（issue #34）。翻訳サービスは無料枠でもカードの登録が要るものが多いので、登録も料金も要らない EJDict を同梱した。
 - **どう確かめたか**:
-  型チェック（`tsc --noEmit`）と `pytest`（`183 passed, 1 warning`）が通ることを確認した。辞書の処理を 9 通りわざと壊し、どれもテストが失敗することを確かめた。動いているバックエンドで、英和と英英の両方にある語、英和だけ・英英だけにある語、どちらにも無い語を引いて確かめた。詳細は [`docs/verification-log.md`](./verification-log.md) の「単語の日本語の意味（issue #34）」を参照。
+  型チェック（`tsc --noEmit`）と `pytest`（レビュー後の修正のあとで `186 passed, 1 warning`）が通ることを確認した。辞書の処理を 9 通りわざと壊し、どれもテストが失敗することを確かめた。動いているバックエンドで、英和と英英の両方にある語、英和だけ・英英だけにある語、どちらにも無い語を引いて確かめた。詳細は [`docs/verification-log.md`](./verification-log.md) の「単語の日本語の意味（issue #34）」を参照。
 - **つまずいたこと**:
   今ある辞書のテストの単語（`hello`、`i'm` など）は英和辞書にも載っているため、そのままでは英英辞書だけの動きを確かめられなくなった。`test_dictionary.py` では英和辞書を差し替え、実データは別のファイルでテストした。また、「同じ意味を 2 回出す」ようにわざと壊してもテストが通った。例の単語の意味が多く、件数を絞った時点で重なりが消えていたためで、意味の少ない単語に替えた。

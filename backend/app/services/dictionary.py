@@ -90,17 +90,20 @@ def lookup(word: str) -> DictionaryEntry:
     if word.endswith("'s") and len(word) > 2:
         candidates.append(word[:-2])
 
+    # 英英辞書につながらなかったときの例外。's を外した語も英和辞書で引いてから、エラーにするかを決める。
+    # world's は英和辞書に無いが world はある。英英辞書が落ちていても、日本語の意味は出せるようにするため。
+    unavailable: DictionaryUnavailable | None = None
     for candidate in candidates:
         japanese = ejdict.japanese_meanings(candidate)
-        english: DictionaryEntry | None
-        try:
-            english = _lookup_once(candidate)
-        except WordNotFound:
-            english = None
-        except DictionaryUnavailable:
-            if not japanese:
-                raise
-            english = None
+        english: DictionaryEntry | None = None
+        # 一度つながらなかったら、もう呼ばない。タイムアウトを 2 回待たせないため。
+        if unavailable is None:
+            try:
+                english = _lookup_once(candidate)
+            except WordNotFound:
+                pass
+            except DictionaryUnavailable as exc:
+                unavailable = exc
         if japanese or english is not None:
             return DictionaryEntry(
                 word=candidate,
@@ -108,6 +111,8 @@ def lookup(word: str) -> DictionaryEntry:
                 meanings=english.meanings if english else [],
                 japanese_meanings=japanese,
             )
+    if unavailable is not None:
+        raise unavailable
     raise WordNotFound()
 
 

@@ -286,6 +286,26 @@ def test_lookup_retries_possessive_s_for_japanese(fake_get, japanese: dict[str, 
     assert [call["url"].rsplit("/", 1)[1] for call in calls] == ["world%27s", "world"]
 
 
+def test_lookup_possessive_s_finds_japanese_during_english_outage(fake_get, japanese: dict[str, list[str]]) -> None:
+    # 英英辞書が落ちていても、's を外した語が英和辞書にあれば日本語の意味を返す。英英辞書は 2 回目を呼ばない。
+    japanese["world"] = ["世界"]
+    calls = fake_get(requests.Timeout("slow"))
+
+    entry = lookup("world's")
+
+    assert entry == DictionaryEntry(word="world", pronunciation=None, meanings=[], japanese_meanings=["世界"])
+    assert len(calls) == 1
+
+
+def test_lookup_possessive_s_outage_without_japanese_is_unavailable(fake_get) -> None:
+    calls = fake_get(requests.Timeout("slow"))
+
+    with pytest.raises(DictionaryUnavailable):
+        lookup("world's")
+
+    assert len(calls) == 1
+
+
 def test_lookup_does_not_retry_when_japanese_found(fake_get, japanese: dict[str, list[str]]) -> None:
     # 's 付きのまま英和辞書に載っていれば、その語の結果を返す（引き直さない）。
     japanese["one's"] = ["oneの所有格"]

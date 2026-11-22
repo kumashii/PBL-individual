@@ -20,6 +20,12 @@ def test_inflected_form_and_contraction() -> None:
     assert ejdict.japanese_meanings("i'm") == ["I amの短縮形"]
 
 
+def test_spelling_variants_share_meanings() -> None:
+    # EJDict は "color,colour" のように綴り違いを 1 行に並べる。どちらの綴りでも同じ意味を引ける。
+    assert ejdict.japanese_meanings("colour") == ejdict.japanese_meanings("color")
+    assert ejdict.japanese_meanings("colour")[0].startswith("〈C〉〈U〉色")
+
+
 def test_same_as_reference_is_readable() -> None:
     assert ejdict.japanese_meanings("'em") == ["「them」と同じ"]
 
