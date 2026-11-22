@@ -289,7 +289,7 @@
 
 - **日付**: 2026-11-22
 - **issue**: [#31](https://github.com/kumashii/PBL-individual/issues/31)
-- **プルリクエスト**: [#32](https://github.com/kumashii/PBL-individual/pull/32)
+- **プルリクエスト**: [#32](https://github.com/kumashii/PBL-individual/pull/32)（マージ済み、2026-11-22）
 - **何をしたか**:
   `YoutubePlayer.tsx` の `onReady` と `onError` の先頭で、画面の片付けが済んでいないかを確かめるようにした。片付けのあとに `onReady` が呼ばれても、再生位置を読むタイマーを起動しない。タイマーは、その effect で作ったプレイヤーを読むようにした。このファイルでは、PR #29 の節をマージ済みに直した。
 - **変更したファイル**:
@@ -299,3 +299,26 @@
   PR #29 のレビューで、片付けのあとに `onReady` が遅れて届くと、誰も止められないタイマーが残ると指摘されたため（issue #31）。片付けの `clearInterval` は、その時点でまだ起動していないタイマーを止められない。開発時に React が画面を二重に作るときに起きやすい。
 - **どう確かめたか**:
   型チェック（`tsc --noEmit`）と `pytest`（`88 passed, 1 warning`）が通ることを確認した。問題の状況は手で狙って起こせないため、直したことはコードの読み合わせで確かめた。オーナーが画面で、ハイライトと行を押したときの移動が今までどおり動き、トップとの行き来を繰り返しても変わらないことを確かめた。詳細は [`docs/verification-log.md`](./verification-log.md) の「動画プレイヤーの片付け後のタイマー（issue #31）」を参照。
+
+---
+
+## 字幕の単語を押すと意味と発音記号が出るようにする（PR #番号）
+
+- **日付**: 2026-11-22
+- **issue**: [#5](https://github.com/kumashii/PBL-individual/issues/5)
+- **プルリクエスト**: （PR を開いたあとに書く）
+- **何をしたか**:
+  単語の意味を引く API `GET /api/dictionary?word=...` を作った（FR-004）。バックエンドが無料の Free Dictionary API を呼び、意味・品詞・発音記号を返す。受け取った語は、小文字にし、前後の記号を外してから引く。辞書にない語は 404、英字でない語は 400、辞書につながらないときは 502 を返す。`world's` のように `'s` が付いた語は、見つからなければ `'s` を外して引き直す。学習画面では、字幕の単語を押すと画面の下にポップアップを出し、発音記号と品詞ごとの語釈（最大 3 件）を見せる。「単語帳に保存」ボタンは置いたが、#6 まで押せない。設計書 3.5 の応答を、品詞がわかる形（`meanings`）に変えた。このファイルでは、PR #32 の節をマージ済みに直した。
+- **追加したファイル**:
+  - `backend/app/api/dictionary.py`、`backend/app/services/dictionary.py`、`backend/tests/test_dictionary.py`
+  - `frontend/src/components/WordPopup.tsx`
+- **変更したファイル**:
+  - `backend/app/main.py`、`backend/app/config.py`、`backend/app/schemas.py`
+  - `frontend/src/components/StudyView.tsx`、`frontend/src/components/CueList.tsx`、`frontend/src/lib/api.ts`、`frontend/src/lib/cues.ts`、`frontend/src/app/globals.css`
+  - `docs/design.md`、`docs/verification-log.md`、`docs/What_I_did.md`、`README.md`
+- **なぜ**:
+  字幕を読んでいてわからない単語を、学習を止めずにその場で調べられるようにするため（issue #5）。
+- **どう確かめたか**:
+  型チェック（`tsc --noEmit`）と `pytest`（`128 passed, 1 warning`）が通ることを確認した。自動テストでは辞書 API に接続せず、`requests.get` を差し替えて、成功・見つからない・タイムアウト・想定しない応答を確かめた。動いているバックエンドから本物の辞書を引き、`hello`、見つからない語、`world's`、数字を確かめた。詳細は [`docs/verification-log.md`](./verification-log.md) の「単語の意味の表示（issue #5）」を参照。
+- **つまずいたこと**:
+  字幕によく出る `I'm` や `you're` などの短縮形は、Free Dictionary API に無かった。`'s` だけは外して引き直すことにし、ほかは「見つかりませんでした」と出す。

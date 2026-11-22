@@ -24,6 +24,17 @@ export type SourceDetail = Source & {
   cues: SubtitleCue[];
 };
 
+export type DictionaryMeaning = {
+  part_of_speech: string | null;
+  definitions: string[];
+};
+
+export type DictionaryEntry = {
+  word: string;
+  pronunciation: string | null;
+  meanings: DictionaryMeaning[];
+};
+
 // バックエンドと同じ上限（docs/design.md 3.3）。送る前に確かめ、大きなファイルを無駄に送らない。
 export const SUBTITLE_FILE_MAX_BYTES = 2 * 1024 * 1024;
 export const SUBTITLE_FILE_EXTENSIONS = [".srt", ".vtt"];
@@ -87,6 +98,10 @@ export async function listSources(): Promise<Source[]> {
 
 export function getSource(sourceId: string): Promise<SourceDetail> {
   return request<SourceDetail>(`/api/sources/${encodeURIComponent(sourceId)}`);
+}
+
+export function lookupWord(word: string): Promise<DictionaryEntry> {
+  return request<DictionaryEntry>(`/api/dictionary?word=${encodeURIComponent(word)}`);
 }
 
 export function importYoutubeSource(url: string): Promise<SourceImportResult> {

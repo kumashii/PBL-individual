@@ -47,3 +47,14 @@ class SubtitleCueRead(BaseModel):
 
 class SourceDetail(SourceRead):
     cues: list[SubtitleCueRead]
+
+
+class DictionaryMeaning(BaseModel):
+    part_of_speech: str | None
+    definitions: list[str]
+
+
+class DictionaryEntryRead(BaseModel):
+    word: str
+    pronunciation: str | None
+    meanings: list[DictionaryMeaning]

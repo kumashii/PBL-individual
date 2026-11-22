@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     database_url: str
     frontend_origin: str = "http://localhost:3000"
     log_level: str = "INFO"
+    # 空なら app.services.dictionary の既定（Free Dictionary API）を使う。
+    dictionary_api_base_url: str = ""
 
 
 @lru_cache

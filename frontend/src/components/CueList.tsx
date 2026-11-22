@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 
 import type { SubtitleCue } from "@/lib/api";
-import { formatCueTime, splitCueText } from "@/lib/cues";
+import { formatCueTime, isLookupWord, splitCueText } from "@/lib/cues";
 
 type Props = {
   cues: SubtitleCue[];
@@ -11,9 +11,11 @@ type Props = {
   currentIndex: number | null;
   /** 行を押したときに呼ぶ。動画がないファイルの字幕では渡さず、行を押せないようにする。 */
   onSeek?: (cue: SubtitleCue) => void;
+  /** 単語を押したときに呼ぶ。 */
+  onWordClick: (word: string, cue: SubtitleCue) => void;
 };
 
-export function CueList({ cues, currentIndex, onSeek }: Props) {
+export function CueList({ cues, currentIndex, onSeek, onWordClick }: Props) {
   const listRef = useRef<HTMLOListElement>(null);
 
   useEffect(() => {
@@ -56,12 +58,20 @@ export function CueList({ cues, currentIndex, onSeek }: Props) {
               <span className="cue-time">{time}</span>
             )}
             <p className="cue-text">
-              {/* 単語ごとに要素を分けておく。#5 で、押した単語の意味を出す処理をここにつなぐ。 */}
               {splitCueText(cue.text).map((token, tokenIndex) =>
-                token.isWord ? (
-                  <span key={tokenIndex} className="word">
+                token.isWord && isLookupWord(token.text) ? (
+                  <button
+                    key={tokenIndex}
+                    type="button"
+                    className="word"
+                    onClick={(event) => {
+                      // 行の click（その位置へ移動）まで伝えない。意味を見たいだけで、再生位置は変えたくないため。
+                      event.stopPropagation();
+                      onWordClick(token.text, cue);
+                    }}
+                  >
                     {token.text}
-                  </span>
+                  </button>
                 ) : (
                   token.text
                 ),

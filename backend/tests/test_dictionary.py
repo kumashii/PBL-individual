@@ -1,0 +1,300 @@
+"""単語の意味取得（GET /api/dictionary）と辞書サービスのテスト。辞書 API へは接続しない。"""
+
+import pytest
+import requests
+
+from app.services import dictionary
+from app.services.dictionary import (
+    DictionaryEntry,
+    DictionaryUnavailable,
+    InvalidWord,
+    Meaning,
+    WordNotFound,
+    lookup,
+    normalize_word,
+    parse_entries,
+)
+
+# Free Dictionary API が hello に返す応答を、テストに要る部分だけに縮めたもの（2026-11-22 に確認した形）。
+HELLO_PAYLOAD = [
+    {
+        "word": "hello",
+        "phonetics": [
+            {"audio": "https://example.invalid/hello-au.mp3"},
+            {"text": "/həˈləʊ/", "audio": ""},
+            {"text": "/həˈloʊ/", "audio": ""},
+        ],
+        "meanings": [
+            {
+                "partOfSpeech": "noun",
+                "definitions": [{"definition": '"Hello!" or an equivalent greeting.'}],
+            },
+            {
+                "partOfSpeech": "interjection",
+                "definitions": [
+                    {"definition": "A greeting said when meeting someone."},
+                    {"definition": "A greeting used when answering the telephone."},
+                    {"definition": "A call for response if it is not clear if anyone is present."},
+                    {"definition": "Used sarcastically."},
+                ],
+            },
+        ],
+    }
+]
+
+
+class FakeResponse:
+    def __init__(self, status_code: int, payload: object = None, invalid_json: bool = False) -> None:
+        self.status_code = status_code
+        self._payload = payload
+        self._invalid_json = invalid_json
+
+    def json(self) -> object:
+        if self._invalid_json:
+            raise ValueError("not json")
+        return self._payload
+
+
+@pytest.fixture
+def fake_get(monkeypatch: pytest.MonkeyPatch):
+    """requests.get を差し替え、呼ばれた URL と timeout を記録する。"""
+    calls: list[dict[str, object]] = []
+
+    def install(result: FakeResponse | Exception) -> list[dict[str, object]]:
+        def get(url: str, timeout: float) -> FakeResponse:
+            calls.append({"url": url, "timeout": timeout})
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        monkeypatch.setattr(dictionary.requests, "get", get)
+        return calls
+
+    return install
+
+
+# normalize_word
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("hello", "hello"),
+        ("Hello", "hello"),
+        ("  WORLD  ", "world"),
+        ("care!", "care"),
+        ('"Hello,', "hello"),
+        ("I'm", "i'm"),
+        ("don’t", "don't"),
+        ("'quoted'", "quoted"),
+    ],
+)
+def test_normalize_word_lowercases_and_strips_edge_punctuation(raw: str, expected: str) -> None:
+    assert normalize_word(raw) == expected
+
+
+@pytest.mark.parametrize("raw", ["", "   ", "!!", "2026", "hello world", "co-op", "日本語", "a" * 65])
+def test_normalize_word_rejects_non_words(raw: str) -> None:
+    with pytest.raises(InvalidWord):
+        normalize_word(raw)
+
+
+def test_normalize_word_messages_distinguish_empty_and_non_letters() -> None:
+    with pytest.raises(InvalidWord, match="指定してください"):
+        normalize_word("  ")
+    with pytest.raises(InvalidWord, match="英字"):
+        normalize_word("2026")
+
+
+# parse_entries
+
+
+def test_parse_entries_takes_first_phonetic_text_and_limits_definitions() -> None:
+    entry = parse_entries("hello", HELLO_PAYLOAD)
+
+    # 見出しに phonetic が無いので、phonetics の中で最初に文字のあるものを使う。
+    assert entry.pronunciation == "/həˈləʊ/"
+    assert [meaning.part_of_speech for meaning in entry.meanings] == ["noun", "interjection"]
+    assert entry.meanings[1].definitions == [
+        "A greeting said when meeting someone.",
+        "A greeting used when answering the telephone.",
+        "A call for response if it is not clear if anyone is present.",
+    ]
+
+
+def test_parse_entries_merges_same_part_of_speech_across_entries() -> None:
+    payload = [
+        {"phonetic": "/bæŋk/", "meanings": [{"partOfSpeech": "noun", "definitions": [{"definition": "A river edge."}]}]},
+        {
+            "phonetic": "/bæŋk2/",
+            "meanings": [
+                {"partOfSpeech": "noun", "definitions": [{"definition": "A financial institution."}]},
+                {"partOfSpeech": "verb", "definitions": [{"definition": "To deposit money."}]},
+            ],
+        },
+    ]
+
+    entry = parse_entries("bank", payload)
+
+    assert entry == DictionaryEntry(
+        word="bank",
+        pronunciation="/bæŋk/",
+        meanings=[
+            Meaning(part_of_speech="noun", definitions=["A river edge.", "A financial institution."]),
+            Meaning(part_of_speech="verb", definitions=["To deposit money."]),
+        ],
+    )
+
+
+def test_parse_entries_without_pronunciation_returns_none() -> None:
+    payload = [{"meanings": [{"partOfSpeech": "noun", "definitions": [{"definition": "Something."}]}]}]
+
+    assert parse_entries("thing", payload).pronunciation is None
+
+
+# lookup
+
+
+def test_lookup_calls_dictionary_api_with_timeout(fake_get) -> None:
+    calls = fake_get(FakeResponse(200, HELLO_PAYLOAD))
+
+    entry = lookup("hello")
+
+    assert entry.word == "hello"
+    assert calls == [
+        {"url": "https://api.dictionaryapi.dev/api/v2/entries/en/hello", "timeout": 5},
+    ]
+
+
+def test_lookup_quotes_apostrophe_in_url(fake_get) -> None:
+    calls = fake_get(FakeResponse(200, HELLO_PAYLOAD))
+
+    lookup("i'm")
+
+    assert calls[0]["url"] == "https://api.dictionaryapi.dev/api/v2/entries/en/i%27m"
+
+
+def test_lookup_not_found(fake_get) -> None:
+    fake_get(FakeResponse(404, {"title": "No Definitions Found"}))
+
+    with pytest.raises(WordNotFound):
+        lookup("qzxqzx")
+
+
+def test_lookup_retries_without_possessive_s(monkeypatch: pytest.MonkeyPatch) -> None:
+    urls: list[str] = []
+
+    def get(url: str, timeout: float) -> FakeResponse:
+        urls.append(url)
+        return FakeResponse(404, {}) if url.endswith("%27s") else FakeResponse(200, HELLO_PAYLOAD)
+
+    monkeypatch.setattr(dictionary.requests, "get", get)
+
+    entry = lookup("world's")
+
+    assert entry.word == "world"
+    assert [url.rsplit("/", 1)[1] for url in urls] == ["world%27s", "world"]
+
+
+def test_lookup_without_possessive_s_does_not_retry(fake_get) -> None:
+    calls = fake_get(FakeResponse(404, {}))
+
+    with pytest.raises(WordNotFound):
+        lookup("i'm")
+
+    assert len(calls) == 1
+
+
+def test_lookup_empty_meanings_is_not_found(fake_get) -> None:
+    fake_get(FakeResponse(200, [{"word": "x", "meanings": []}]))
+
+    with pytest.raises(WordNotFound):
+        lookup("x")
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        requests.Timeout("slow"),
+        requests.ConnectionError("down"),
+        FakeResponse(429, {}),
+        FakeResponse(500, {}),
+        FakeResponse(200, invalid_json=True),
+        FakeResponse(200, {"unexpected": "object"}),
+    ],
+)
+def test_lookup_unavailable(fake_get, result: FakeResponse | Exception) -> None:
+    fake_get(result)
+
+    with pytest.raises(DictionaryUnavailable):
+        lookup("hello")
+
+
+# GET /api/dictionary
+
+
+def test_get_dictionary_returns_entry(client, fake_get) -> None:
+    calls = fake_get(FakeResponse(200, HELLO_PAYLOAD))
+
+    response = client.get("/api/dictionary", params={"word": "Hello,"})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["word"] == "hello"
+    assert body["pronunciation"] == "/həˈləʊ/"
+    assert body["meanings"][0] == {
+        "part_of_speech": "noun",
+        "definitions": ['"Hello!" or an equivalent greeting.'],
+    }
+    assert len(body["meanings"][1]["definitions"]) == 3
+    # 整形してから辞書を引く。
+    assert calls[0]["url"].endswith("/hello")
+
+
+def test_get_dictionary_word_not_found(client, fake_get) -> None:
+    fake_get(FakeResponse(404, {}))
+
+    response = client.get("/api/dictionary", params={"word": "qzxqzx"})
+
+    assert response.status_code == 404
+    assert response.json() == {
+        "error": {
+            "code": "WORD_NOT_FOUND",
+            "message": "「qzxqzx」の意味は辞書に見つかりませんでした。",
+            "details": {},
+        }
+    }
+
+
+def test_get_dictionary_external_api_error(client, fake_get) -> None:
+    fake_get(requests.Timeout("slow"))
+
+    response = client.get("/api/dictionary", params={"word": "hello"})
+
+    assert response.status_code == 502
+    assert response.json()["error"]["code"] == "EXTERNAL_API_ERROR"
+    assert response.json()["error"]["message"]
+
+
+@pytest.mark.parametrize("params", [{}, {"word": ""}, {"word": "123"}, {"word": "x" * 101}])
+def test_get_dictionary_invalid_word_does_not_call_api(client, fake_get, params: dict[str, str]) -> None:
+    calls = fake_get(FakeResponse(200, HELLO_PAYLOAD))
+
+    response = client.get("/api/dictionary", params=params)
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "INVALID_REQUEST"
+    assert calls == []
+
+
+def test_get_dictionary_uses_configured_base_url(client, fake_get, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = fake_get(FakeResponse(200, HELLO_PAYLOAD))
+    monkeypatch.setattr(
+        dictionary,
+        "get_settings",
+        lambda: type("S", (), {"dictionary_api_base_url": "https://dict.example.invalid/v2/"})(),
+    )
+
+    client.get("/api/dictionary", params={"word": "hello"})
+
+    assert calls[0]["url"] == "https://dict.example.invalid/v2/hello"
