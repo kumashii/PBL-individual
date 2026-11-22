@@ -58,3 +58,35 @@ class DictionaryEntryRead(BaseModel):
     word: str
     pronunciation: str | None
     meanings: list[DictionaryMeaning]
+
+
+class VocabularyItemCreate(BaseModel):
+    # 長さの上限は列に合わせる。本文の列（TEXT）にも、画面から送る量に見合った上限を付ける。
+    word: str = Field(max_length=200)
+    definition: str | None = Field(default=None, max_length=5000)
+    pronunciation: str | None = Field(default=None, max_length=200)
+    source_sentence: str | None = Field(default=None, max_length=5000)
+    source_id: UUID | None = None
+    cue_id: UUID | None = None
+
+
+class VocabularyItemRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    word: str
+    definition: str | None
+    pronunciation: str | None
+    source_sentence: str | None
+    source_id: UUID | None
+    cue_id: UUID | None
+    created_at: datetime
+
+
+class VocabularyList(BaseModel):
+    items: list[VocabularyItemRead]
+
+
+class VocabularyDeleted(BaseModel):
+    status: str
+    id: UUID

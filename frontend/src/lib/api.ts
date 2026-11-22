@@ -35,6 +35,26 @@ export type DictionaryEntry = {
   meanings: DictionaryMeaning[];
 };
 
+export type VocabularyItem = {
+  id: string;
+  word: string;
+  definition: string | null;
+  pronunciation: string | null;
+  source_sentence: string | null;
+  source_id: string | null;
+  cue_id: string | null;
+  created_at: string;
+};
+
+export type VocabularyItemCreate = {
+  word: string;
+  definition: string | null;
+  pronunciation: string | null;
+  source_sentence: string | null;
+  source_id: string | null;
+  cue_id: string | null;
+};
+
 // バックエンドと同じ上限（docs/design.md 3.3）。送る前に確かめ、大きなファイルを無駄に送らない。
 export const SUBTITLE_FILE_MAX_BYTES = 2 * 1024 * 1024;
 export const SUBTITLE_FILE_EXTENSIONS = [".srt", ".vtt"];
@@ -64,6 +84,11 @@ function apiBase(): string {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  return (await send<T>(path, init)).body;
+}
+
+// 応答のステータスも返す。保存の API は、新しく保存したか（201）、もうあったか（200）をステータスで伝えるため。
+async function send<T>(path: string, init?: RequestInit): Promise<{ status: number; body: T }> {
   let response: Response;
   try {
     response = await fetch(`${apiBase()}${path}`, { cache: "no-store", ...init });
@@ -74,7 +99,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     throw await toApiError(response);
   }
-  return (await response.json()) as T;
+  return { status: response.status, body: (await response.json()) as T };
 }
 
 async function toApiError(response: Response): Promise<ApiError> {
@@ -117,4 +142,27 @@ export function importSubtitleFile(file: File): Promise<SourceImportResult> {
   form.append("file", file);
   // Content-Type は付けない。ブラウザが multipart の境界（boundary）付きで付ける。
   return request<SourceImportResult>("/api/sources/files", { method: "POST", body: form });
+}
+
+export async function listVocabulary(): Promise<VocabularyItem[]> {
+  const body = await request<{ items: VocabularyItem[] }>("/api/vocabulary");
+  return body.items;
+}
+
+/** 単語帳に保存する。created が false なら、同じ字幕行の同じ単語がもう保存してあった。 */
+export async function saveVocabularyItem(
+  input: VocabularyItemCreate,
+): Promise<{ item: VocabularyItem; created: boolean }> {
+  const { status, body } = await send<VocabularyItem>("/api/vocabulary", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  return { item: body, created: status === 201 };
+}
+
+export async function deleteVocabularyItem(itemId: string): Promise<void> {
+  await request<{ status: string; id: string }>(`/api/vocabulary/${encodeURIComponent(itemId)}`, {
+    method: "DELETE",
+  });
 }

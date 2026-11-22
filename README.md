@@ -20,7 +20,7 @@ docker compose up --build
 
 | サービス | URL | 説明 |
 |----------|-----|------|
-| frontend | http://localhost:3000 | トップページ（YouTube の URL とファイルから字幕を取り込み、一覧を表示）と学習画面（`/study/{source_id}`） |
+| frontend | http://localhost:3000 | トップページ（YouTube の URL とファイルから字幕を取り込み、一覧を表示）、学習画面（`/study/{source_id}`）、単語帳（`/vocabulary`） |
 | backend | http://localhost:8000/api/health | ヘルスチェック（FastAPI） |
 | db | localhost:5432 | PostgreSQL |
 
@@ -87,7 +87,7 @@ curl -fsS http://localhost:8000/api/sources/{source_id}
 
 トップページ http://localhost:3000 からも、URL の入力とファイルの選択で同じ取り込みができます。成功すると件数が表示され、一覧に追加されます。
 
-件数の横の「学習を始める」か、一覧のタイトルを押すと、学習画面 `/study/{source_id}` が開きます。YouTube の字幕では、動画と字幕を並べて表示し、再生中のセリフを緑で示します。行を押すと、そのセリフから再生します。ファイルの字幕では、動画を出さずに字幕の一覧だけを表示します。学習画面で字幕の単語を押すと、画面の下に意味と発音記号が出ます。
+件数の横の「学習を始める」か、一覧のタイトルを押すと、学習画面 `/study/{source_id}` が開きます。YouTube の字幕では、動画と字幕を並べて表示し、再生中のセリフを緑で示します。行を押すと、そのセリフから再生します。ファイルの字幕では、動画を出さずに字幕の一覧だけを表示します。学習画面で字幕の単語を押すと、画面の下に意味と発音記号が出ます。「単語帳に保存」を押すと、単語・意味・発音・出てきたセリフが単語帳に残ります。ヘッダーの「単語帳」に保存済みの単語数が出ます。単語帳 `/vocabulary` では、一覧、出典の学習画面を開く（出てきた行に印が付く）、削除ができます。
 
 単語の意味（API）:
 
@@ -97,11 +97,28 @@ curl -fsS 'http://localhost:8000/api/dictionary?word=hello'
 
 `{"word":"hello","pronunciation":"/həˈləʊ/","meanings":[{"part_of_speech":"noun","definitions":[...]}, ...]}` を返します。辞書は無料の Free Dictionary API をバックエンドから呼びます（登録不要）。辞書にない語は HTTP 404 `WORD_NOT_FOUND`、英字でない語は HTTP 400 `INVALID_REQUEST`、辞書につながらないときは HTTP 502 `EXTERNAL_API_ERROR` です。
 
+単語帳（API）:
+
+```bash
+# 保存する（source_id / cue_id / definition / pronunciation / source_sentence は省略できる）
+curl -fsS -X POST http://localhost:8000/api/vocabulary \
+  -H 'Content-Type: application/json' \
+  -d '{"word":"hello","definition":"名詞: A greeting.","pronunciation":"/həˈləʊ/","source_sentence":"Hello, how are you?"}'
+
+# 一覧（新しい順）
+curl -fsS http://localhost:8000/api/vocabulary
+
+# 削除（{item_id} は上の応答の id）
+curl -fsS -X DELETE http://localhost:8000/api/vocabulary/{item_id}
+```
+
+新しく保存すると HTTP 201、同じ字幕行の同じ単語がもうあるときは HTTP 200 で、すでにある 1 件を返します（二重には保存しません）。英字でない単語は HTTP 400 `INVALID_REQUEST`、存在しない ID の削除は HTTP 404 `NOT_FOUND` です。
+
 取り込みに成功すると HTTP 201 で、保存したソースと `cue_count`（保存した字幕の行数）を返します。字幕が取れない動画は HTTP 422 `YOUTUBE_TRANSCRIPT_UNAVAILABLE`、対応していない形式は HTTP 400 `UNSUPPORTED_SUBTITLE_FORMAT`、2MB を超えるファイルは HTTP 413 `FILE_TOO_LARGE` です。YouTube の字幕取得は非公式のライブラリを使うため、取れないときは字幕ファイルを使ってください。何度も続けて取得すると、YouTube に一時的に止められることがあります。
 
 ## マイグレーション
 
-`sources` テーブルは Alembic の最初のリビジョン（`0001_sources`）、`subtitle_cues` テーブルは 2 つ目のリビジョン（`0002_subtitle_cues`）で作ります。`docker compose up` では backend コンテナの起動時に適用されます。ボリュームを消してコンテナを作り直しても、同じマイグレーションで表が作られます。
+`sources` テーブルは Alembic の最初のリビジョン（`0001_sources`）、`subtitle_cues` テーブルは 2 つ目のリビジョン（`0002_subtitle_cues`）、単語帳の `vocabulary_items` テーブルは 3 つ目のリビジョン（`0003_vocabulary_items`）で作ります。`docker compose up` では backend コンテナの起動時に適用されます。ボリュームを消してコンテナを作り直しても、同じマイグレーションで表が作られます。
 
 起動中のコンテナに手動で適用する場合:
 
@@ -151,5 +168,4 @@ docker compose up --build
 
 ## この段階で入れていないもの
 
-- 単語帳（FR-005）。単語のポップアップに「単語帳に保存」ボタンはありますが、まだ押せません。
 - ヘッダーの連続学習日数と XP（NFR-008）。

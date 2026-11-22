@@ -4,22 +4,39 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { CueList } from "@/components/CueList";
-import { WordPopup, type WordLookup } from "@/components/WordPopup";
+import { useVocabulary } from "@/components/VocabularyProvider";
+import { WordPopup, type SaveState, type WordLookup } from "@/components/WordPopup";
 import { YoutubePlayer, type YoutubePlayerHandle } from "@/components/YoutubePlayer";
-import { ApiError, getSource, lookupWord, type SourceDetail, type SubtitleCue } from "@/lib/api";
+import {
+  ApiError,
+  getSource,
+  lookupWord,
+  saveVocabularyItem,
+  type SourceDetail,
+  type SubtitleCue,
+} from "@/lib/api";
 import { findCurrentCueIndex } from "@/lib/cues";
+import { formatDefinition, normalizeClickedWord } from "@/lib/dictionary";
 
 type LoadState =
   | { status: "loading" }
   | { status: "error"; message: string }
   | { status: "ready"; source: SourceDetail };
 
-export function StudyView({ sourceId }: { sourceId: string }) {
+type Props = {
+  sourceId: string;
+  /** 単語帳から開いたときの字幕行。その行に印を付け、一覧をその行までスクロールする。 */
+  targetCueId: string | null;
+};
+
+export function StudyView({ sourceId, targetCueId }: Props) {
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const [positionMs, setPositionMs] = useState(0);
   const playerRef = useRef<YoutubePlayerHandle>(null);
   const [wordLookup, setWordLookup] = useState<WordLookup | null>(null);
   const [wordCue, setWordCue] = useState<SubtitleCue | null>(null);
+  const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
+  const vocabulary = useVocabulary();
   // 続けて別の単語を押したとき、先に押した単語の結果が後から届いても表示しないための番号。
   const lookupSeqRef = useRef(0);
   // 閉じたあと、押した単語にフォーカスを戻すため。
@@ -61,6 +78,7 @@ export function StudyView({ sourceId }: { sourceId: string }) {
     lookupSeqRef.current = seq;
     wordTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setWordCue(cue);
+    setSaveState({ status: "idle" });
     setWordLookup({ status: "loading", word });
     lookupWord(word)
       .then((entry) => {
@@ -75,10 +93,54 @@ export function StudyView({ sourceId }: { sourceId: string }) {
       });
   }, []);
 
+  // 保存する単語は、辞書で引けた見出し（nobody's → nobody）。引けなかったときは押した語。
+  const wordToSave =
+    wordLookup === null
+      ? null
+      : wordLookup.status === "ready"
+        ? wordLookup.entry.word
+        : normalizeClickedWord(wordLookup.word);
+
+  const alreadySaved =
+    wordToSave !== null &&
+    wordCue !== null &&
+    vocabulary.items.some((item) => item.word === wordToSave && item.cue_id === wordCue.id);
+
+  async function onSaveWord() {
+    if (wordLookup === null || wordCue === null || wordToSave === null || wordLookup.status === "loading") {
+      return;
+    }
+    const seq = lookupSeqRef.current;
+    const entry = wordLookup.status === "ready" ? wordLookup.entry : null;
+    setSaveState({ status: "saving" });
+    try {
+      const { created } = await saveVocabularyItem({
+        word: wordToSave,
+        definition: entry ? formatDefinition(entry) : null,
+        pronunciation: entry?.pronunciation ?? null,
+        source_sentence: wordCue.text,
+        source_id: sourceId,
+        cue_id: wordCue.id,
+      });
+      await vocabulary.refresh();
+      if (lookupSeqRef.current === seq) {
+        setSaveState({
+          status: "done",
+          message: created ? "単語帳に保存しました。" : "この単語は、このセリフでもう保存してあります。",
+        });
+      }
+    } catch (error: unknown) {
+      if (lookupSeqRef.current === seq) {
+        setSaveState({ status: "error", message: describeSaveError(error) });
+      }
+    }
+  }
+
   const onClosePopup = useCallback(() => {
     lookupSeqRef.current += 1;
     setWordLookup(null);
     setWordCue(null);
+    setSaveState({ status: "idle" });
     wordTriggerRef.current?.focus();
   }, []);
 
@@ -99,6 +161,8 @@ export function StudyView({ sourceId }: { sourceId: string }) {
   }
 
   const { source: loaded } = state;
+  const targetIndex =
+    targetCueId === null ? null : loaded.cues.findIndex((cue) => cue.id === targetCueId);
   return (
     <>
       <div className="study-heading">
@@ -121,13 +185,21 @@ export function StudyView({ sourceId }: { sourceId: string }) {
           <CueList
             cues={loaded.cues}
             currentIndex={currentIndex}
+            targetIndex={targetIndex !== null && targetIndex >= 0 ? targetIndex : null}
             onSeek={videoId !== null ? onSeek : undefined}
             onWordClick={onWordClick}
           />
         </section>
       </div>
       {wordLookup !== null && wordCue !== null ? (
-        <WordPopup lookup={wordLookup} cueText={wordCue.text} onClose={onClosePopup} />
+        <WordPopup
+          lookup={wordLookup}
+          cueText={wordCue.text}
+          alreadySaved={alreadySaved}
+          saveState={saveState}
+          onSave={() => void onSaveWord()}
+          onClose={onClosePopup}
+        />
       ) : null}
     </>
   );
@@ -159,4 +231,16 @@ function describeLookupError(error: unknown): string {
     }
   }
   return "意味を調べられませんでした。しばらくしてから、もう一度試してください。";
+}
+
+function describeSaveError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === "NETWORK_ERROR") {
+      return "サーバーに接続できませんでした。アプリが起動しているか確認してください。";
+    }
+    if (error.message && error.status < 500) {
+      return error.message;
+    }
+  }
+  return "単語帳に保存できませんでした。しばらくしてから、もう一度試してください。";
 }
