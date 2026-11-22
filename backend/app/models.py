@@ -95,3 +95,42 @@ class SubtitleCue(Base):
     )
 
     source: Mapped[Source] = relationship(back_populates="cues")
+
+
+class VocabularyItem(Base):
+    __tablename__ = "vocabulary_items"
+    __table_args__ = (
+        UniqueConstraint("word", "cue_id", name="uq_vocabulary_items_word_cue_id"),
+        Index("ix_vocabulary_items_created_at", "created_at"),
+        Index("ix_vocabulary_items_word", "word"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        primary_key=True,
+        server_default=text("gen_random_uuid()"),
+    )
+    word: Mapped[str] = mapped_column(String(200))
+    definition: Mapped[str | None] = mapped_column(Text)
+    pronunciation: Mapped[str | None] = mapped_column(String(200))
+    source_sentence: Mapped[str | None] = mapped_column(Text)
+    source_id: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey(
+            "sources.id",
+            name="fk_vocabulary_items_source_id_sources",
+            ondelete="SET NULL",
+        ),
+    )
+    cue_id: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey(
+            "subtitle_cues.id",
+            name="fk_vocabulary_items_cue_id_subtitle_cues",
+            ondelete="SET NULL",
+        ),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=text("now()"),
+    )

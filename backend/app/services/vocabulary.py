@@ -1,0 +1,129 @@
+"""単語帳の保存・一覧・削除の中身。
+
+API の入口（app/api/vocabulary.py）からも、テストからも呼べるようにする（docs/workflow-rules.md「コードの書き方」）。
+保存の確定（commit）はしない。入口がまとめて行う。
+"""
+
+import uuid
+from dataclasses import dataclass
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.models import Source, SubtitleCue, VocabularyItem
+from app.services import dictionary
+
+
+class InvalidVocabularyInput(Exception):
+    """保存できない入力のとき。message は利用者向けの日本語。"""
+
+
+@dataclass(frozen=True)
+class SaveResult:
+    item: VocabularyItem
+    # False なら、同じ字幕行の同じ単語がすでにあり、新しくは保存していない。
+    created: bool
+
+
+def save_item(
+    session: Session,
+    *,
+    word: str,
+    definition: str | None,
+    pronunciation: str | None,
+    source_sentence: str | None,
+    source_id: uuid.UUID | None,
+    cue_id: uuid.UUID | None,
+) -> SaveResult:
+    # 辞書で引くときと同じ形にそろえる。Hello と hello を別の単語として二重に保存しないため。
+    try:
+        normalized = dictionary.normalize_word(word)
+    except dictionary.InvalidWord as exc:
+        raise InvalidVocabularyInput(str(exc)) from exc
+
+    resolved_source_id = _resolve_source_id(session, source_id, cue_id)
+
+    existing = _find_same(session, normalized, cue_id)
+    if existing is not None:
+        return SaveResult(item=existing, created=False)
+
+    item = VocabularyItem(
+        word=normalized,
+        definition=_blank_to_none(definition),
+        pronunciation=_blank_to_none(pronunciation),
+        source_sentence=_blank_to_none(source_sentence),
+        source_id=resolved_source_id,
+        cue_id=cue_id,
+    )
+    try:
+        # 同じ保存がほぼ同時に 2 回届くと、上で確かめたあとに一意制約で弾かれる。
+        # セーブポイントの中で書き込み、弾かれたらそこだけを取り消して、すでにある 1 件を返す。
+        # commit はしないので、入口が確定するまで、ほかの処理の結果は残る。
+        with session.begin_nested():
+            session.add(item)
+            session.flush()
+    except IntegrityError:
+        existing = _find_same(session, normalized, cue_id)
+        if existing is None:
+            raise
+        return SaveResult(item=existing, created=False)
+    return SaveResult(item=item, created=True)
+
+
+def list_items(session: Session) -> list[VocabularyItem]:
+    return list(
+        session.scalars(
+            select(VocabularyItem).order_by(
+                VocabularyItem.created_at.desc(),
+                VocabularyItem.id.desc(),
+            )
+        ).all()
+    )
+
+
+def delete_item(session: Session, item_id: uuid.UUID) -> bool:
+    """1 件を消す。見つからなければ False。"""
+    item = session.get(VocabularyItem, item_id)
+    if item is None:
+        return False
+    session.delete(item)
+    return True
+
+
+def _resolve_source_id(
+    session: Session,
+    source_id: uuid.UUID | None,
+    cue_id: uuid.UUID | None,
+) -> uuid.UUID | None:
+    """出典を確かめ、保存する source_id を決める。"""
+    if cue_id is not None:
+        cue = session.get(SubtitleCue, cue_id)
+        if cue is None:
+            raise InvalidVocabularyInput("出典のセリフが見つかりません。")
+        if source_id is not None and cue.source_id != source_id:
+            raise InvalidVocabularyInput("出典のセリフと動画が対応していません。")
+        # セリフがわかれば出典の動画も決まるので、省略されていても埋める。単語帳から学習画面へ戻るのに使う。
+        return cue.source_id
+    if source_id is not None and session.get(Source, source_id) is None:
+        raise InvalidVocabularyInput("出典の動画が見つかりません。")
+    return source_id
+
+
+def _find_same(session: Session, word: str, cue_id: uuid.UUID | None) -> VocabularyItem | None:
+    # セリフのない保存（cue_id が NULL）は、一意制約と同じく重複とみなさない。
+    if cue_id is None:
+        return None
+    return session.scalars(
+        select(VocabularyItem).where(
+            VocabularyItem.word == word,
+            VocabularyItem.cue_id == cue_id,
+        )
+    ).first()
+
+
+def _blank_to_none(value: str | None) -> str | None:
+    if value is None:
+        return None
+    stripped = value.strip()
+    return stripped or None

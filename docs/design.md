@@ -171,12 +171,15 @@ erDiagram
 
 - FOREIGN KEY (`source_id`) REFERENCES `sources(id)` ON DELETE SET NULL
 - FOREIGN KEY (`cue_id`) REFERENCES `subtitle_cues(id)` ON DELETE SET NULL
+- UNIQUE (`word`, `cue_id`)。同じ字幕行の同じ単語を二重に保存しない。`cue_id` が NULL の行どうしは重複とみなさない（PostgreSQL の一意制約の扱い）
 
 **インデックス**:
 
 - PRIMARY KEY (`id`)
 - INDEX (`created_at`)
 - INDEX (`word`)
+
+マイグレーション（リビジョン `0003_vocabulary_items`）でこの表を作る。制約名は `fk_vocabulary_items_source_id_sources`、`fk_vocabulary_items_cue_id_subtitle_cues`、`uq_vocabulary_items_word_cue_id`、インデックス名は `ix_vocabulary_items_created_at`、`ix_vocabulary_items_word` とする。`word` は辞書で引くときと同じ形（3.5。小文字、前後の記号なし）で保存する。`definition` には、ポップアップに出した品詞ごとの語釈を、品詞ごとに 1 行（`名詞: 語釈1 / 語釈2`）にして改行でつないで保存する。
 
 #### grammar_explanation_cache テーブル（FR-011 実装時）
 
@@ -453,8 +456,12 @@ Response:
 }
 ```
 
-- 存在しない ID は `NOT_FOUND`（404）
-- `source_id` / `cue_id` は省略可（語釈のみ保存する場合など）
+- 存在しない ID は `NOT_FOUND`（404）。UUID の形でない ID は `INVALID_REQUEST`（400）
+- `source_id` / `cue_id` は省略可（語釈のみ保存する場合など）。`definition` / `pronunciation` も省略でき、辞書に無い単語も意味なしで保存できる。空の文字列は NULL にする
+- `word` は 3.5 と同じ規則で整形して保存する。英字でない語や、整形したあとで 64 文字を超える語は `INVALID_REQUEST`（辞書と同じ上限）。整形する前の文字列は 200 文字まで受け付ける（列の長さ）。`definition` と `source_sentence` は 5000 文字まで
+- `cue_id` があれば、その字幕行が存在すること、`source_id` もあればその行がそのソースのものであることを確かめる。合わなければ `INVALID_REQUEST`。`cue_id` だけ渡されたときは、`source_id` を字幕行から埋める（単語帳から学習画面へ戻るため）
+- 同じ `word` と `cue_id` がすでにあるときは、新しく保存せず、すでにある 1 件を HTTP 200 で返す（エラーにしない）。新しく保存したときは HTTP 201
+- 一覧は `created_at` の新しい順、同じ時刻なら `id` の降順。件数が少ない単一利用者の MVP のため、ページ分けはしない
 
 ### 3.7 カタカナ読みAPI（FR-010 実装時）
 
@@ -600,11 +607,12 @@ Response:
 | `app.services.youtube_transcript` | URL / 動画IDの正規化と字幕取得（`youtube-transcript-api` 等の差し替え点） |
 | `app.services.subtitle_parser` | `.srt` / `.vtt` の解析とミリ秒への変換 |
 | `app.services.dictionary` | 外部辞書APIの呼び出しと内部形式への正規化 |
+| `app.services.vocabulary` | 単語帳の保存（単語の整形、出典の確認、二重保存の判定）・一覧・削除。commit はせず、入口の `app.api.vocabulary` が確定する |
 | `app.services.katakana` | CMUdict の読み込みと ARPAbet からカタカナへの変換（FR-010 実装時） |
 | `app.services.grammar` | 文法解説の生成（Groq 等）とキャッシュ参照（FR-011 実装時） |
 | `app.services.ai_usage` | 日次の使用回数の取得・加算と上限判定（FR-012 実装時） |
-| `app.models` | SQLAlchemy モデル。現時点は sources と subtitle_cues。vocabulary_items、および FR-011 / FR-012 の cache / usage はそれぞれの実装時に追加する |
-| `app.schemas` | リクエスト / レスポンスの Pydantic スキーマ。現時点は sources の仮作成・一覧・取り込み・取得と、辞書の応答 |
+| `app.models` | SQLAlchemy モデル。現時点は sources、subtitle_cues、vocabulary_items。FR-011 / FR-012 の cache / usage はそれぞれの実装時に追加する |
+| `app.schemas` | リクエスト / レスポンスの Pydantic スキーマ。現時点は sources の仮作成・一覧・取り込み・取得、辞書の応答、単語帳の保存・一覧・削除 |
 | `app.database` | DB セッションと接続 |
 | `app.config` | 環境変数から設定を読み込む |
 
@@ -621,15 +629,20 @@ Response:
 | `components/SourceList` | 取り込んだソースの一覧（種類、タイトル、日時）。直前に取り込んだものを強調する |
 | `app/study/[sourceId]/page` | 学習画面。URL の `sourceId` を `StudyView` に渡す |
 | `components/StudyView` | 学習画面の状態（字幕の読み込み、再生位置、今の行、調べている単語）を持ち、プレイヤー・字幕一覧・単語ポップアップをつなぐ。ファイルの字幕ではプレイヤーを出さない |
-| `app/vocabulary/page` | 単語帳一覧 |
+| `app/layout` | 全画面共通の外枠。`VocabularyProvider` と `AppHeader` を置く |
+| `app/vocabulary/page` | 単語帳画面。`VocabularyList` を置く |
+| `components/AppHeader` | 全画面共通のヘッダー。アプリ名、トップと単語帳へのリンク、保存済みの単語数 |
+| `components/VocabularyProvider` | 単語帳の一覧を画面をまたいで 1 か所で持ち、保存・削除のあとに取り直す。ヘッダーの件数、学習画面の「保存済み」、単語帳画面が同じ一覧を見る |
+| `components/VocabularyList` | 単語帳の一覧、出典の学習画面を開く、削除 |
 | `components/YoutubePlayer` | YouTube IFrame Player のラップ。再生位置の通知とシーク |
 | `components/CueList` | 字幕一覧、現在行のハイライトと追従、行クリック。単語を 1 語ずつ分けて表示する |
-| `components/WordPopup` | 意味・品詞・発音・（FR-010 実装後は）カタカナ読みの表示と保存。保存ボタンは #6 まで押せない |
+| `components/WordPopup` | 意味・品詞・発音・（FR-010 実装後は）カタカナ読みの表示と、単語帳への保存 |
 | `components/GrammarPanel` | セリフの文法解説の表示（FR-011 実装時） |
 | `components/AiUsageCounter` | AI 使用回数と上限の表示（FR-012 実装時） |
-| `lib/api` | バックエンド API クライアント。現時点は sources の一覧と詳細（字幕つき）、YouTube とファイルの取り込み、辞書。エラーは `code` と `status` を持つ `ApiError` にそろえる |
+| `lib/api` | バックエンド API クライアント。現時点は sources の一覧と詳細（字幕つき）、YouTube とファイルの取り込み、辞書、単語帳の保存・一覧・削除。エラーは `code` と `status` を持つ `ApiError` にそろえる |
 | `lib/importMessages` | 取り込みのエラーを画面に出す日本語にする。送る前のファイルの確認（形式と 2MB） |
 | `lib/cues` | 再生位置から今の行を探す、時刻の表示、本文を単語とそれ以外に分ける |
+| `lib/dictionary` | 品詞の日本語、単語帳に残す意味の文字列を作る、押した語を保存の形にする |
 
 ---
 
@@ -641,7 +654,9 @@ Response:
 
 #### トップ画面（`/`）
 
-トップ画面では、YouTube の URL かファイルから英語字幕を取り込む（FR-001 / FR-002）。下のワイヤーフレームのうち、ヘッダーの連続学習日数・XP・単語帳への導線は、それぞれの機能を作るときに足す（現時点では出さない）。
+トップ画面では、YouTube の URL かファイルから英語字幕を取り込む（FR-001 / FR-002）。下のワイヤーフレームのうち、ヘッダーの連続学習日数と XP は、その機能を作るときに足す（現時点では出さない）。
+
+ヘッダーは全画面で共通にする（`AppHeader`）。アプリ名（トップへのリンク）、「トップ」、「単語帳」と保存済みの単語数を出す。件数は単語帳の一覧（`GET /api/vocabulary`）の長さで、保存・削除のたびに取り直す。読み込み中は 0 ではなく「…」を出す。一覧を取れなかったときも 0 ではなく「!」を出し、理由を `title` と読み上げで伝える（保存してあるのに 0 と出ると、消えたと勘違いされるため）
 
 ```
 ┌─────────────────────────────────────────────┐
@@ -695,7 +710,9 @@ Response:
 - 調べている間は「意味を調べています…」、見つからない・辞書につながらないときは API の `message` を赤い帯で出す。学習画面はそのまま使える
 - 続けて別の単語を押したときは、最後に押した単語の結果だけを出す（先に押した単語の結果が後から届いても捨てる）
 - 「閉じる」か Esc で閉じ、押した単語にフォーカスを戻す。開いたときは「閉じる」にフォーカスを移す
-- 「単語帳に保存」ボタンは置くが、#6（FR-005）まで押せない（「準備中」と表示する）
+- 「単語帳に保存」で、単語・意味・発音・出てきたセリフ・出典（ソースと字幕行）を `POST /api/vocabulary` で保存する。保存する単語は、辞書で引けた見出し（`nobody's` を `nobody` で引き直したときは `nobody`）。辞書に無い単語や辞書の障害のときは、意味なしで保存する
+- 意味を調べている間は、保存ボタンを押せない。同じ字幕行の同じ単語がもう単語帳にあるときは、ボタンを「保存済み」にして押せなくする。保存したら「単語帳に保存しました。」、すでにあったら「この単語は、このセリフでもう保存してあります。」と出す
+- 単語帳の「開く」から来たときは、URL に `?cue={字幕行の id}` が付く。その行を青の破線で囲み、字幕一覧をその行までスクロールする（再生中の行の緑とは別に見せる）。再生中の行と同じになったときは、緑の背景に青の破線を重ねて、両方がわかるようにする
 - ヘッダーの連続学習日数と XP は、画面をまたいで表示する。AI 使用回数（例: `AI 3/1000`）は FR-012 実装後に出す
 - 単語ポップアップのカタカナ読みは FR-010 実装後に出す
 
@@ -711,8 +728,10 @@ Response:
 └─────────────────────────────────────────────┘
 ```
 
-- 「開く」は出典の学習画面へ遷移し、可能なら該当行がわかる状態にする
+- 「開く」は出典の学習画面へ遷移し、可能なら該当行がわかる状態にする（`/study/{source_id}?cue={cue_id}`）。出典の字幕が削除されて `source_id` が NULL のときは、「開く」の代わりに「出典の字幕は削除されています」と出す
 - 件数が 0 のときは、空である旨とトップへの導線を表示する
+- 実装では、狭い画面でも読めるよう、表ではなく 1 語ずつのカードにする。単語、発音、保存日時、意味（品詞ごとに改行）、出てきたセリフ、「開く」「削除」を出す
+- 「削除」は確認のダイアログを出してから `DELETE /api/vocabulary/{id}` を呼ぶ。消した単語は戻せないため
 
 ### 5.2 画面と機能の対応
 
@@ -722,7 +741,7 @@ Response:
 | 学習画面 | `/study/[sourceId]` | FR-003, FR-004, FR-005（保存）。MVP 後は FR-010, FR-011, FR-012 |
 | 単語帳 | `/vocabulary` | FR-005（一覧・削除・出典へ戻る）。MVP 後は FR-010（カタカナ） |
 
-上表は目標の対応である。`/` の FR-001 と FR-002（URL 入力とファイル選択）、学習画面の FR-003（動画と字幕の同期）と FR-004（単語の意味）は実装済みである。学習画面の FR-005（保存）と単語帳は未実装である。
+上表は目標の対応である。`/` の FR-001 と FR-002（URL 入力とファイル選択）、学習画面の FR-003（動画と字幕の同期）と FR-004（単語の意味）、FR-005（学習画面からの保存と単語帳画面）は実装済みである。ここまでで MVP（FR-001〜FR-005）がそろう。
 
 ### 5.3 プレイヤーと字幕の同期
 
@@ -962,6 +981,9 @@ PBL-individual/
 │       │   └── vocabulary/
 │       │       └── page.tsx
 │       ├── components/
+│       │   ├── AppHeader.tsx
+│       │   ├── VocabularyProvider.tsx
+│       │   ├── VocabularyList.tsx
 │       │   ├── SourceImportPanel.tsx
 │       │   ├── YoutubeImportForm.tsx
 │       │   ├── SubtitleFileImportForm.tsx
@@ -973,6 +995,7 @@ PBL-individual/
 │       └── lib/
 │           ├── api.ts
 │           ├── cues.ts
+│           ├── dictionary.ts
 │           └── importMessages.ts
 └── backend/
     ├── Dockerfile
@@ -985,7 +1008,8 @@ PBL-individual/
     │   ├── env.py
     │   └── versions/
     │       ├── 0001_sources_create_sources_table.py
-    │       └── 0002_subtitle_cues_create_subtitle_cues_table.py
+    │       ├── 0002_subtitle_cues_create_subtitle_cues_table.py
+    │       └── 0003_vocabulary_items_create_vocabulary_items_table.py
     ├── app/
     │   ├── __init__.py
     │   ├── main.py
@@ -1005,6 +1029,7 @@ PBL-individual/
     │       ├── youtube_transcript.py
     │       ├── subtitle_parser.py
     │       ├── dictionary.py
+    │       ├── vocabulary.py
     │       ├── katakana.py
     │       ├── grammar.py
     │       └── ai_usage.py
@@ -1018,12 +1043,13 @@ PBL-individual/
         ├── test_source_import.py
         ├── test_dictionary.py
         ├── test_subtitle_parser.py
+        ├── test_vocabulary.py
         └── test_youtube_transcript.py
 ```
 
 バックエンドのテストは `backend/tests/` に置く。backend コンテナには `./backend` だけをマウントするため、リポジトリ直下に置くと `docker compose exec backend pytest` から見えない。フロントエンドのテストを入れる場合は `frontend/` の中に置く（入れるかは `docs/workflow-rules.md` の「テストの方針」に従う）。
 
-実装の進みに合わせてファイル分割を変えてよいが、`docs/` と3コンテナ構成は維持する。`pronunciation.py` / `explanations.py` / `ai_usage.py` および対応するサービスは、FR-010〜FR-012 の実装時に追加する。`alembic/` は `sources` と `subtitle_cues` のマイグレーションを含む。それ以降の表は、対応する機能の実装時にリビジョンを追加する。
+実装の進みに合わせてファイル分割を変えてよいが、`docs/` と3コンテナ構成は維持する。`pronunciation.py` / `explanations.py` / `ai_usage.py` および対応するサービスは、FR-010〜FR-012 の実装時に追加する。`alembic/` は `sources`、`subtitle_cues`、`vocabulary_items` のマイグレーションを含む。それ以降の表は、対応する機能の実装時にリビジョンを追加する。
 
 ---
 
@@ -1152,7 +1178,7 @@ volumes:
 2. フロントエンドが `GET /api/dictionary?word=...` を呼び出す
 3. バックエンドが語を整形し、外部辞書APIの応答を正規化して返す
 4. ポップアップに意味と発音を表示する
-5. 保存時、`POST /api/vocabulary` に単語と出典セリフを渡す（#6 で付ける）
+5. 保存時、`POST /api/vocabulary` に単語と出典セリフを渡す。ヘッダーの件数のため、`GET /api/vocabulary` で一覧を取り直す
 6. 単語帳画面は `GET /api/vocabulary` で一覧する
 
 ### 14.4 文法解説を表示する（FR-011 / FR-012 実装時）
@@ -1246,3 +1272,4 @@ backend コンテナの中で実行する。DB コンテナが起動している
 | 0.10 | 2026-11-22 | Griff | トップ画面（5.1）を URL 入力とファイル選択に置き換えた。取り込み中・成功・失敗の表示と、送る前のファイルの確認を追記。フロントエンドのモジュール（4.2）とディレクトリ構成を更新し、仮のフォームを外した |
 | 0.11 | 2026-11-22 | Griff | 学習画面（5.1）の読み込み失敗・ファイルの字幕・並べ方・再生できない動画の扱いを追記。同期（5.3）に、位置の読み取り間隔、重なった行の扱い、枠の中のスクロールを追記。単語の分け方（5.4）、トップから学習画面への導線、モジュール（4.2）、ディレクトリ構成、データフロー（14.1 / 14.2）を更新 |
 | 0.12 | 2026-11-22 | Griff | 単語の意味取得API（3.5）の応答を品詞ごとの `meanings` に変え、語の整形、`'s` の引き直し、エラーの条件、外部APIを Free Dictionary API に確定した。学習画面（5.1）に単語ポップアップの動きを追記。単語の切り出し（5.4）、モジュール（4.1 / 4.2）、技術スタック、環境変数、データフロー（14.3）、テストでの差し替え（16.4）、ディレクトリ構成を更新 |
+| 0.13 | 2026-11-22 | Griff | `vocabulary_items` のマイグレーション（0003）と一意制約（`word`, `cue_id`）を追記。単語帳API（3.6）の整形・確認・二重保存（200 で既存を返す）を追記。全画面共通のヘッダーと保存済みの単語数、ポップアップからの保存、単語帳画面（5.1）を追記。モジュール（4.1 / 4.2）、画面と機能の対応（5.2）、データフロー（14.3）、ディレクトリ構成を更新。PR #35 のレビューを受けて、単語帳の中身を `app.services.vocabulary` に分け（4.1）、単語の長さの上限（整形後 64 文字）、出典の行と再生中の行が重なったときの見せ方、ヘッダーの件数を取れなかったときの表示を追記 |

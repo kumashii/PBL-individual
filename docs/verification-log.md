@@ -315,3 +315,58 @@ PR #29 のレビューで挙がった点を直した。`YoutubePlayer.tsx` の `
 
 - `I'm`、`you're`、`can't` などの短縮形は、Free Dictionary API に無いため「見つかりませんでした」になる。`'s` だけは外して引き直す。
 - 辞書の応答はキャッシュしていない。同じ単語を押すたびに Free Dictionary API を呼ぶ。
+
+## 2026-11-22 単語帳（issue #6、`feature/6-vocabulary`）
+
+`dev` から切ったブランチで、`vocabulary_items` のマイグレーション、単語帳 API、ポップアップからの保存、単語帳画面を確認した。ブラウザの自動操作は使えないため、画面の操作はオーナーが確かめ、結果はバックエンドのログと DB で突き合わせた。
+
+### 確認内容
+
+- 型チェックと、バックエンドの自動テストが通る
+- マイグレーション `0003_vocabulary_items` が開発用の DB に当たり、戻して当て直せる。制約とインデックスが設計書 2.2 のとおり
+- 単語帳 API（保存・二重保存・一覧・削除）が、CORS を含めて応える
+- 学習画面・単語帳画面のページが返る
+- ポップアップから保存すると単語帳に出る。単語帳から削除できる。再読み込みしても残る
+
+### 結果
+
+| 確認 | 結果 |
+|------|------|
+| `docker compose exec frontend npx tsc --noEmit` | 成功（エラーなし） |
+| `docker compose exec backend pytest` | `150 passed, 1 warning`（128 件から 22 件増えた。`test_vocabulary.py`） |
+| `docker compose exec backend alembic upgrade head`（開発用の DB） | `0002_subtitle_cues -> 0003_vocabulary_items`。`alembic current` は `0003_vocabulary_items (head)` |
+| `alembic downgrade -1` のあと `alembic upgrade head`（表は 0 件のとき） | どちらも成功 |
+| psql の `\d vocabulary_items` | `uq_vocabulary_items_word_cue_id`（word, cue_id）、`ix_vocabulary_items_created_at`、`ix_vocabulary_items_word`。`source_id` と `cue_id` の外部キーは、どちらも `ON DELETE SET NULL` |
+| Origin `http://localhost:13000` から `POST /api/vocabulary`（`sample.srt` の 1 行目、`word` は `Hello`） | HTTP 201。`word` は `hello` に整えて保存 |
+| 同じ内容をもう一度 `POST` | HTTP 200（二重には保存しない）。一覧は 1 件のまま |
+| `OPTIONS /api/vocabulary/{id}`（DELETE の事前確認） | HTTP 200、`access-control-allow-methods` に `DELETE` |
+| `DELETE /api/vocabulary/{id}` を 2 回 | 1 回目は HTTP 200 `{"status":"deleted",...}`、2 回目は HTTP 404 `NOT_FOUND`。一覧は `{"items":[]}` |
+| `GET http://localhost:13000/vocabulary`、`/study/{id}`、`/study/{id}?cue={cue_id}`、`/` | どれも HTTP 200。どの画面にも共通のヘッダー（「トップ」「単語帳」）が出る |
+
+コマンドで保存した 1 件は、確認のあと削除した（開発用の DB の単語帳は 0 件に戻した）。
+
+画面での確認（オーナーが操作）:
+
+| 確認 | 結果 |
+|------|------|
+| 学習画面で単語を押し、「単語帳に保存」を押す | 成功。「単語帳に保存しました。」と出て、ヘッダーの単語数が 1 増えた。ログは `vocabulary saved: ... word=life` と `201 Created` |
+| 同じ単語をもう一度押す | 成功。ボタンが「保存済み」になり、押せなかった |
+| ヘッダーの「単語帳」を開く。ページを再読み込みする | 成功。保存した単語が出ていて、再読み込みしても残っていた |
+| 単語帳の「開く」 | 成功。出典の学習画面に移り、その行が青の破線で囲まれていた |
+| 単語帳の「削除」 | 成功。一覧から消え、ヘッダーの単語数が減った。ログは `vocabulary deleted: ...` と `200 OK` |
+| `Nobody's` から保存する | `nobody` で保存された（辞書で引き直した見出しを保存する）。DB には `word=nobody`、字幕行と意味つきで 1 件残っている |
+
+### レビューを受けた修正（2026-11-22）
+
+PR #35 のレビューで、中身の処理が API の入口に書かれていると指摘された（`docs/workflow-rules.md`「コードの書き方」）。保存（単語の整形、出典の確認、二重保存の判定）・一覧・削除を `app/services/vocabulary.py` に移し、入口は値のチェックと commit、結果を返すことだけにした。あわせて、設計書の単語の長さの上限、出典の行と再生中の行が重なったときの見せ方、ヘッダーの件数を取れなかったときの表示を直した。
+
+| 確認 | 結果 |
+|------|------|
+| `docker compose exec backend pytest` | `155 passed, 1 warning`（services を直接呼ぶテストを 5 件追加。API のテスト 22 件は変えずに通った） |
+| `docker compose exec frontend npx tsc --noEmit` | 成功 |
+| わざと壊して、ほぼ同時の二重保存のテストが失敗するか（一意制約で弾かれたときに既存の 1 件を返す処理を外す / セーブポイントを外す） | どちらも `test_save_item_returns_existing_when_unique_constraint_hits` が失敗した。確かめたあと元に戻し、155 件が通ることを確かめた |
+| 動いているバックエンドで、保存 → 同じ内容をもう一度 → 存在しない字幕行 → 削除 | 201 → 200 → 400 → 200。確認に使った 1 件は削除し、単語帳はオーナーが保存した `nobody` の 1 件だけに戻した |
+
+出典の行と再生中の行が重なったときの見え方と、ヘッダーの件数を取れなかったときの「!」は、画面では確かめていない（CSS と表示の分岐だけの変更）。
+
+最初は、ほぼ同時の二重保存のテストが、差し替えた関数の書き方の誤りで本物の確認を呼んでおり、その処理を通っていなかった。わざと壊しても失敗しなかったことで気づき、テストを直した。

@@ -63,6 +63,32 @@ body {
   text-decoration: underline;
 }
 
+.header-nav {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.header-link[aria-current="page"] {
+  color: var(--color-green-dark);
+}
+
+.header-count {
+  display: inline-block;
+  min-width: 1.6em;
+  margin-left: 6px;
+  padding: 0 6px;
+  font-size: 0.8rem;
+  text-align: center;
+  color: #ffffff;
+  background: var(--color-blue);
+  border-radius: 999px;
+}
+
+.header-count-error {
+  background: var(--color-red);
+}
+
 .main {
   margin: 0 auto;
   padding: 24px 16px 48px;
@@ -349,6 +375,12 @@ body {
   background: #f7f7f7;
 }
 
+/* 単語帳から開いた行。再生中の行（緑）と区別できるよう青の破線にする。 */
+.cue.is-target {
+  border-color: var(--color-blue);
+  border-style: dashed;
+}
+
 .cue.is-current {
   background: var(--color-green-soft);
   border-color: var(--color-green);
@@ -374,6 +406,11 @@ button.cue-time:focus-visible {
   outline: 3px solid var(--color-blue);
   outline-offset: 2px;
   border-radius: 4px;
+}
+
+/* 出典の行がちょうど再生中の行になったときも、出典の印（青の破線）が見えるようにする。 */
+.cue.is-current.is-target {
+  border-color: var(--color-blue);
 }
 
 .cue.is-current .cue-time {
@@ -417,6 +454,11 @@ button.cue-time:focus-visible {
   box-shadow: 0 4px 0 var(--color-border);
   cursor: pointer;
   white-space: nowrap;
+}
+
+a.button-secondary {
+  display: inline-block;
+  text-decoration: none;
 }
 
 .button-secondary:active {
@@ -513,4 +555,91 @@ button.cue-time:focus-visible {
   justify-content: flex-end;
   gap: 12px;
   padding-top: 4px;
+}
+
+.button-danger {
+  padding: 12px 20px;
+  font: inherit;
+  font-weight: 800;
+  color: var(--color-red);
+  background: var(--color-bg);
+  border: 2px solid var(--color-border);
+  border-radius: 12px;
+  box-shadow: 0 4px 0 var(--color-border);
+  cursor: pointer;
+}
+
+.button-danger:active:not(:disabled) {
+  transform: translateY(4px);
+  box-shadow: none;
+}
+
+.button-danger:disabled {
+  color: var(--color-disabled-text);
+  cursor: not-allowed;
+}
+
+.button-danger:focus-visible {
+  outline: 3px solid var(--color-blue);
+  outline-offset: 3px;
+}
+
+/* ---- 単語帳 ---- */
+
+.vocabulary-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.vocabulary-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px 4px;
+  border-bottom: 2px solid var(--color-border);
+}
+
+.vocabulary-item:last-child {
+  border-bottom: none;
+}
+
+.vocabulary-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.vocabulary-word {
+  font-size: 1.2rem;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.vocabulary-date {
+  margin-left: auto;
+  font-size: 0.85rem;
+}
+
+/* 意味は品詞ごとに改行して保存しているので、改行をそのまま見せる。 */
+.vocabulary-definition {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.vocabulary-sentence {
+  margin: 0;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+
+.vocabulary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 4px;
 }
