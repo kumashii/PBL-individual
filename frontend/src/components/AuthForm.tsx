@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 import { isAuthApiError } from "@neon/auth/next";
 
+import { SIGN_IN_PATH } from "@/lib/api";
 import { authClient } from "@/lib/auth/client";
 
 type Mode = "sign-in" | "sign-up";
@@ -24,12 +25,24 @@ const ERROR_MESSAGES: Record<string, string> = {
   EMAIL_NOT_VERIFIED: "メールアドレスの確認が済んでいません。",
 };
 
-export function AuthForm({ mode }: { mode: Mode }) {
+export function AuthForm({ mode, registered = false }: { mode: Mode; registered?: boolean }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isSignUp = mode === "sign-up";
+
+  useEffect(() => {
+    // 戻るボタンでは、ブラウザが残しておいた前の画面がそのまま出て、サーバーに問い合わせない。
+    // そのときは読み直し、ログイン中ならサーバー側（redirectIfSignedIn）でトップへ移す。
+    function onPageShow(event: PageTransitionEvent) {
+      if (event.persisted) {
+        window.location.reload();
+      }
+    }
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -49,6 +62,17 @@ export function AuthForm({ mode }: { mode: Mode }) {
         : await authClient.signIn.email({ email, password });
       if (result.error) {
         setError(ERROR_MESSAGES[result.error.code ?? ""] ?? describeStatus(result.error.status));
+        return;
+      }
+      if (isSignUp) {
+        // Neon Auth は登録と同時にログインした状態にする。何も出ないまま中に入ると、登録できたのか、
+        // 誰で入っているのかがわかりにくい。オーナーの判断で、いったんログアウトしてログイン画面で知らせる。
+        try {
+          await authClient.signOut();
+        } catch {
+          // ログアウトに失敗しても登録はできている。ログインしたままなら、ログイン画面がトップへ移す。
+        }
+        window.location.assign(`${SIGN_IN_PATH}?registered=1`);
         return;
       }
       // 画面を読み込み直し、ログインの Cookie を付けたうえでトップを開く（単語帳などもその人の分を取り直す）。
@@ -88,6 +112,11 @@ export function AuthForm({ mode }: { mode: Mode }) {
               onChange={(event) => setPassword(event.target.value)}
             />
           </label>
+          {registered && !error ? (
+            <p className="notice notice-success" role="status">
+              登録しました。登録したメールアドレスとパスワードでログインしてください。
+            </p>
+          ) : null}
           {error ? (
             <p className="notice notice-error" role="alert">
               {error}

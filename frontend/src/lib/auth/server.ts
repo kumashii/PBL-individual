@@ -1,4 +1,5 @@
 import { createNeonAuth } from "@neon/auth/next/server";
+import { redirect } from "next/navigation";
 
 /**
  * サーバー側の Neon Auth（issue #37）。パスワードはアプリで持たず、Neon Auth に任せる。
@@ -11,6 +12,17 @@ export const auth = createNeonAuth({
     secret: requiredEnv("NEON_AUTH_COOKIE_SECRET"),
   },
 });
+
+/**
+ * ログイン中なら、ログイン画面や登録画面を出さずにトップへ移す。
+ * 戻るボタンで登録画面に戻り、同じメールアドレスでもう一度登録しようとして迷うのを防ぐ（オーナーの画面確認で発覚）。
+ */
+export async function redirectIfSignedIn(): Promise<void> {
+  const { data } = await auth.getSession();
+  if (data?.user) {
+    redirect("/");
+  }
+}
 
 function requiredEnv(name: string): string {
   const value = process.env[name]?.trim();

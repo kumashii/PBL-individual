@@ -699,8 +699,8 @@ Response:
 | `app/layout` | 全画面共通の外枠。`VocabularyProvider` と `AppHeader` を置く |
 | `proxy.ts` | ログインしていなければ、どの画面もログイン画面（`/auth/sign-in`）へ移す（Next.js 16 の proxy。Neon Auth の `auth.middleware`）。`/api/auth`、`/auth/sign-in`、`/auth/sign-up` はログインなしで開ける |
 | `app/api/auth/[...path]/route` | ログイン・登録・ログアウトの要求を Neon Auth へ中継する。ログインの Cookie はこの画面の住所に置く |
-| `app/auth/sign-in/page`、`app/auth/sign-up/page` | ログイン画面と登録画面。`AuthForm` を置く |
-| `components/AuthForm` | メールアドレスとパスワードで、ログイン・登録する。登録の名前はメールアドレスの `@` より前を使う |
+| `app/auth/sign-in/page`、`app/auth/sign-up/page` | ログイン画面と登録画面。`AuthForm` を置く。ログイン中に開いたら、トップへ移す（`redirectIfSignedIn`。戻るボタンでブラウザが前の画面を出したときは読み直して同じ確認をする） |
+| `components/AuthForm` | メールアドレスとパスワードで、ログイン・登録する。登録の名前はメールアドレスの `@` より前を使う。Neon Auth は登録と同時にログインさせるが、登録のあとはいったんログアウトし、ログイン画面に「登録しました」と出してログインしてもらう（オーナーの判断、2026-11-23） |
 | `lib/auth/server`、`lib/auth/client` | Neon Auth のサーバー側とブラウザ側の設定。`getAccessToken` が API に渡す JWT を返す |
 | `app/vocabulary/page` | 単語帳画面。`VocabularyList` を置く |
 | `components/AppHeader` | 全画面共通のヘッダー。アプリ名、トップと単語帳へのリンク、保存済みの単語数、ログイン中のメールアドレスとログアウト。ログインしていない間はアプリ名だけ |
