@@ -242,7 +242,7 @@
 
 - **日付**: 2026-11-22
 - **issue**: [#24](https://github.com/kumashii/PBL-individual/issues/24)（親 issue [#3](https://github.com/kumashii/PBL-individual/issues/3)）
-- **プルリクエスト**: [#28](https://github.com/kumashii/PBL-individual/pull/28)
+- **プルリクエスト**: [#28](https://github.com/kumashii/PBL-individual/pull/28)（マージ済み、2026-11-22）
 - **何をしたか**:
   トップ画面の仮のフォームを外し、YouTube の URL 入力と字幕ファイルの選択から字幕を取り込めるようにした（FR-001 / FR-002 の画面）。取り込み中はボタンを押せなくして「取り込み中…」と出す。成功したら「○件の字幕を保存しました（タイトル）。」と出し、一覧を取り直して、取り込んだものを強調する。失敗したら、API が返す原因ごとの日本語を出す。字幕が取れない動画では、ファイル読み込みの案内を添える。ファイルは、送る前に拡張子と 2MB を画面でも確かめる。見た目は白基調で、緑の厚みのあるボタンにした。このファイルでは、PR #25 と PR #27 の節をマージ済みに直した。
 - **追加したファイル**:
@@ -259,3 +259,26 @@
   型チェック（`tsc --noEmit`）と `pytest`（`88 passed, 1 warning`）が通ることを確認した。オーナーが画面から本物の YouTube の URL を取り込み、タイトルが表示されることを確かめた。ログでは、自動生成の字幕が使われていた。オーナーが画面から `sample.srt` と `sample.vtt` を取り込み、どちらも 3 行が正しく保存されたことを、ログと DB で確かめた。画面が呼ぶ API は、CORS を含めてコマンドで確かめた。詳細は [`docs/verification-log.md`](./verification-log.md) の「トップ画面の字幕の取り込み（issue #24）」を参照。
 - **つまずいたこと**:
   ブラウザを自動で操作する手段が使えなかったため、画面の操作はオーナーに手で行ってもらい、結果はバックエンドのログで突き合わせた。
+
+---
+
+## 学習画面で動画と字幕を同期して表示する（PR #番号）
+
+- **日付**: 2026-11-22
+- **issue**: [#4](https://github.com/kumashii/PBL-individual/issues/4)
+- **プルリクエスト**: （PR を開いたあとに書く）
+- **何をしたか**:
+  学習画面 `/study/{source_id}` を作った（FR-003）。YouTube の字幕では、公式の IFrame Player で動画を埋め込み、再生位置に合わせて今のセリフを緑で示す。今のセリフが字幕一覧の枠の上のほうに来るように、枠の中だけをスクロールする。行を押すと、そのセリフから再生する。ファイルの字幕では、動画を出さずに一覧だけを表示する。字幕の本文は単語ごとに分けて表示し、#5 で意味の表示をつなげられるようにした。トップ画面の成功メッセージに「学習を始める」のリンクを付け、一覧のタイトルからも学習画面を開けるようにした。このファイルでは、PR #28 の節をマージ済みに直した。
+- **追加したファイル**:
+  - `frontend/src/app/study/[sourceId]/page.tsx`
+  - `frontend/src/components/StudyView.tsx`、`frontend/src/components/YoutubePlayer.tsx`、`frontend/src/components/CueList.tsx`
+  - `frontend/src/lib/cues.ts`
+- **変更したファイル**:
+  - `frontend/src/lib/api.ts`、`frontend/src/components/SourceImportPanel.tsx`、`frontend/src/components/SourceList.tsx`、`frontend/src/app/globals.css`
+  - `docs/design.md`、`docs/verification-log.md`、`docs/What_I_did.md`、`README.md`
+- **なぜ**:
+  取り込んだ字幕を、動画と並べて、今話しているセリフがわかる形で学べるようにするため（issue #4）。
+- **どう確かめたか**:
+  型チェック（`tsc --noEmit`）と `pytest`（`88 passed, 1 warning`）が通ることを確認した。画面が呼ぶ API は CORS を含めてコマンドで確かめ、今の行を探す処理と単語の分け方は node で直接呼んで確かめた。画面での再生とハイライトは、オーナーが確かめる。詳細は [`docs/verification-log.md`](./verification-log.md) の「学習画面（issue #4）」を参照。
+- **つまずいたこと**:
+  自動生成の字幕は、前の行が終わる前に次の行が始まることが多く（153 行のうち 149 か所）、「再生位置を含む行」が 2 つになる。後から始まった行を今の行とすることにした。

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { SourceList } from "@/components/SourceList";
@@ -14,7 +15,8 @@ import {
 } from "@/lib/api";
 import { checkSubtitleFile, describeImportError, type ImportKind } from "@/lib/importMessages";
 
-type Notice = { kind: "success" | "error"; text: string };
+// studyHref は、取り込みに成功したときだけ付ける。その字幕の学習画面への入り口にする。
+type Notice = { kind: "success" | "error"; text: string; studyHref?: string };
 
 export function SourceImportPanel() {
   // 取り込みは同時に1つだけにする。YouTube とファイルを並行で送ると、どちらの結果か分かりにくくなるため。
@@ -51,6 +53,7 @@ export function SourceImportPanel() {
       setNotice({
         kind: "success",
         text: `${result.cue_count}件の字幕を保存しました（${result.title ?? "無題"}）。`,
+        studyHref: `/study/${result.id}`,
       });
       setLastImportedId(result.id);
       await refreshSources();
@@ -93,6 +96,12 @@ export function SourceImportPanel() {
         {notice ? (
           <p className={`notice notice-${notice.kind}`} role={notice.kind === "error" ? "alert" : "status"}>
             {notice.text}
+            {notice.studyHref ? (
+              <>
+                {" "}
+                <Link href={notice.studyHref}>学習を始める</Link>
+              </>
+            ) : null}
           </p>
         ) : null}
       </div>
