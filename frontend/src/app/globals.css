@@ -653,3 +653,63 @@ a.button-secondary {
   gap: 12px;
   margin-top: 4px;
 }
+
+/* ログイン・登録（issue #37） */
+
+.auth-main {
+  max-width: 28rem;
+}
+
+.auth-form {
+  display: grid;
+  gap: 16px;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+}
+
+.field-label {
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+
+.field input {
+  min-width: 0;
+  padding: 12px 14px;
+  font: inherit;
+  border: 2px solid var(--color-border);
+  border-radius: 12px;
+  background: #f7f7f7;
+}
+
+.field input:focus {
+  outline: none;
+  border-color: var(--color-blue);
+  background: var(--color-bg);
+}
+
+.auth-form .notice {
+  margin: 0;
+}
+
+.auth-switch {
+  margin: 16px 0 0;
+  font-size: 0.9rem;
+}
+
+.header-user {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  color: var(--color-muted);
+}
+
+.header-user-email {
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

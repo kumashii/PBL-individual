@@ -1,3 +1,5 @@
+import { getAccessToken } from "@/lib/auth/client";
+
 export type Source = {
   id: string;
   source_type: "youtube" | "file";
@@ -90,19 +92,49 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await send<T>(path, init)).body;
 }
 
+export const SIGN_IN_PATH = "/auth/sign-in";
+
 // 応答のステータスも返す。保存の API は、新しく保存したか（201）、もうあったか（200）をステータスで伝えるため。
+// API はログインが要る（issue #37）。通行証（JWT）を Authorization: Bearer で付ける。
+// 401 なら、通行証の期限切れかもしれないので取り直して 1 回だけ送り直す。それでも 401 ならログイン画面へ移す。
 async function send<T>(path: string, init?: RequestInit): Promise<{ status: number; body: T }> {
-  let response: Response;
-  try {
-    response = await fetch(`${apiBase()}${path}`, { cache: "no-store", ...init });
-  } catch {
-    // fetch はサーバーに届かないとき（停止中、CORS など）に例外を投げる。HTTP のエラーとは分けて伝える。
-    throw new ApiError("NETWORK_ERROR", "サーバーに接続できませんでした。", 0);
+  let response = await fetchWithToken(path, init, false);
+  if (response.status === 401) {
+    response = await fetchWithToken(path, init, true);
+    if (response.status === 401) {
+      redirectToSignIn();
+    }
   }
   if (!response.ok) {
     throw await toApiError(response);
   }
   return { status: response.status, body: (await response.json()) as T };
+}
+
+async function fetchWithToken(path: string, init: RequestInit | undefined, refreshToken: boolean): Promise<Response> {
+  let token: string | null;
+  try {
+    token = await getAccessToken(refreshToken);
+  } catch {
+    // 通行証を取れない（画面のサーバーに届かない）ときは、通行証なしで送り、API の 401 に任せる。
+    token = null;
+  }
+  const headers = new Headers(init?.headers);
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  try {
+    return await fetch(`${apiBase()}${path}`, { cache: "no-store", ...init, headers });
+  } catch {
+    // fetch はサーバーに届かないとき（停止中、CORS など）に例外を投げる。HTTP のエラーとは分けて伝える。
+    throw new ApiError("NETWORK_ERROR", "サーバーに接続できませんでした。", 0);
+  }
+}
+
+function redirectToSignIn(): void {
+  if (typeof window !== "undefined" && window.location.pathname !== SIGN_IN_PATH) {
+    window.location.assign(SIGN_IN_PATH);
+  }
 }
 
 async function toApiError(response: Response): Promise<ApiError> {

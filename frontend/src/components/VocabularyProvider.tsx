@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { listVocabulary, type VocabularyItem } from "@/lib/api";
+import { authClient } from "@/lib/auth/client";
 
 type VocabularyState = {
   items: VocabularyItem[];
@@ -23,8 +24,17 @@ export function VocabularyProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<VocabularyItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // 単語帳はその人の分だけ（issue #37）。ログインしていない間（ログイン画面）は読みに行かない。
+  const session = authClient.useSession();
+  const userId = session.data?.user.id ?? null;
 
   const refresh = useCallback(async () => {
+    if (userId === null) {
+      setItems([]);
+      setError(null);
+      setLoading(false);
+      return;
+    }
     try {
       setItems(await listVocabulary());
       setError(null);
@@ -33,11 +43,14 @@ export function VocabularyProvider({ children }: { children: ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
+    if (session.isPending) {
+      return;
+    }
     void refresh();
-  }, [refresh]);
+  }, [refresh, session.isPending]);
 
   const value = useMemo(() => ({ items, loading, error, refresh }), [items, loading, error, refresh]);
   return <VocabularyContext.Provider value={value}>{children}</VocabularyContext.Provider>;
