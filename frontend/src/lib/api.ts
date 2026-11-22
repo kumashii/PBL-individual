@@ -12,6 +12,18 @@ export type SourceImportResult = Source & {
   cue_count: number;
 };
 
+export type SubtitleCue = {
+  id: string;
+  cue_index: number;
+  start_ms: number;
+  end_ms: number;
+  text: string;
+};
+
+export type SourceDetail = Source & {
+  cues: SubtitleCue[];
+};
+
 // バックエンドと同じ上限（docs/design.md 3.3）。送る前に確かめ、大きなファイルを無駄に送らない。
 export const SUBTITLE_FILE_MAX_BYTES = 2 * 1024 * 1024;
 export const SUBTITLE_FILE_EXTENSIONS = [".srt", ".vtt"];
@@ -71,6 +83,10 @@ async function toApiError(response: Response): Promise<ApiError> {
 export async function listSources(): Promise<Source[]> {
   const body = await request<{ items: Source[] }>("/api/sources");
   return body.items;
+}
+
+export function getSource(sourceId: string): Promise<SourceDetail> {
+  return request<SourceDetail>(`/api/sources/${encodeURIComponent(sourceId)}`);
 }
 
 export function importYoutubeSource(url: string): Promise<SourceImportResult> {

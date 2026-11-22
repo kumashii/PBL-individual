@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import type { Source } from "@/lib/api";
 
 type Props = {
@@ -31,7 +33,9 @@ export function SourceList({ items, loading, error, highlightId }: Props) {
             <span className={`badge badge-${item.source_type}`}>
               {item.source_type === "youtube" ? "YouTube" : "ファイル"}
             </span>
-            <span className="source-title">{item.title ?? "（無題）"}</span>
+            <Link className="source-title" href={`/study/${item.id}`}>
+              {item.title ?? "（無題）"}
+            </Link>
             <time className="muted" dateTime={item.created_at}>
               {dateFormat.format(new Date(item.created_at))}
             </time>

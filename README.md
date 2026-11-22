@@ -20,7 +20,7 @@ docker compose up --build
 
 | サービス | URL | 説明 |
 |----------|-----|------|
-| frontend | http://localhost:3000 | トップページ（YouTube の URL とファイルから字幕を取り込み、一覧を表示） |
+| frontend | http://localhost:3000 | トップページ（YouTube の URL とファイルから字幕を取り込み、一覧を表示）と学習画面（`/study/{source_id}`） |
 | backend | http://localhost:8000/api/health | ヘルスチェック（FastAPI） |
 | db | localhost:5432 | PostgreSQL |
 
@@ -87,6 +87,8 @@ curl -fsS http://localhost:8000/api/sources/{source_id}
 
 トップページ http://localhost:3000 からも、URL の入力とファイルの選択で同じ取り込みができます。成功すると件数が表示され、一覧に追加されます。
 
+件数の横の「学習を始める」か、一覧のタイトルを押すと、学習画面 `/study/{source_id}` が開きます。YouTube の字幕では、動画と字幕を並べて表示し、再生中のセリフを緑で示します。行を押すと、そのセリフから再生します。ファイルの字幕では、動画を出さずに字幕の一覧だけを表示します。
+
 取り込みに成功すると HTTP 201 で、保存したソースと `cue_count`（保存した字幕の行数）を返します。字幕が取れない動画は HTTP 422 `YOUTUBE_TRANSCRIPT_UNAVAILABLE`、対応していない形式は HTTP 400 `UNSUPPORTED_SUBTITLE_FORMAT`、2MB を超えるファイルは HTTP 413 `FILE_TOO_LARGE` です。YouTube の字幕取得は非公式のライブラリを使うため、取れないときは字幕ファイルを使ってください。何度も続けて取得すると、YouTube に一時的に止められることがあります。
 
 ## マイグレーション
@@ -141,5 +143,5 @@ docker compose up --build
 
 ## この段階で入れていないもの
 
-- 学習画面、単語帳（FR-003 以降）。取り込んだ字幕は、いまはトップページの一覧と `GET /api/sources/{source_id}` で確認します。
+- 単語の意味の表示と単語帳（FR-004 / FR-005）。学習画面の単語は 1 語ずつ分けて表示していますが、押しても意味はまだ出ません。
 - ヘッダーの連続学習日数と XP（NFR-008）。

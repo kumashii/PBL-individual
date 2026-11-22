@@ -218,3 +218,34 @@ PostgreSQL は `source_type IN ('youtube', 'file')` を `= ANY (ARRAY[...])` と
 - 予期しない例外で 500 が返ると、その応答には CORS のヘッダーが付かない（FastAPI の `ServerErrorMiddleware` が CORS より外側にあるため）。このとき画面には「サーバーに接続できませんでした。…」と出る。#24 の範囲外のため、直していない。
 - 画面を開いたまま開発サーバーを作り直すと、ブラウザ側に `ChunkLoadError`（ホットリロード用のファイルの読み込み失敗）が出ることがある。ページを再読み込みすれば直る。開発時だけの動きで、アプリの不具合ではない。
 - この確認をした Mac では、別のプロジェクトのコンテナが 3000・8000・5432 番ポートを使っていた。`POSTGRES_PORT=55432 BACKEND_PORT=18000 FRONTEND_PORT=13000 NEXT_PUBLIC_API_BASE_URL=http://localhost:18000 FRONTEND_ORIGIN=http://localhost:13000` を付けて起動した。
+
+## 2026-11-22 学習画面（issue #4、`feature/4-study-screen`）
+
+`dev` から切ったブランチで、学習画面 `/study/{source_id}` を確認した。フロントエンドの自動テストは入れていない（`docs/workflow-rules.md` の「テストの方針」で任意）。ブラウザの自動操作は使えないため、動画の再生とハイライトは、オーナーが画面で確かめ、結果はバックエンドのログで突き合わせた。
+
+### 確認内容
+
+- 型チェックと、バックエンドの自動テストが通る
+- 学習画面のページが返り、画面が呼ぶ `GET /api/sources/{id}` が CORS を含めて応える
+- 今の行を探す処理、時刻の表示、単語の分け方が、想定どおりに動く
+- YouTube の字幕で、再生中の行がハイライトされ、一覧が追従し、行を押すとその位置へ飛ぶ
+- ファイルの字幕で、字幕の一覧だけが表示される
+
+### 結果
+
+| 確認 | 結果 |
+|------|------|
+| `docker compose exec frontend npx tsc --noEmit` | 成功（エラーなし） |
+| `docker compose exec backend pytest` | `88 passed, 1 warning`（バックエンドは変えていない） |
+| `GET http://localhost:13000/study/{YouTube のソースの id}` | HTTP 200。ヘッダーに「トップへ」、本文に「読み込み中です。」（字幕はブラウザで読み込む） |
+| Origin `http://localhost:13000` から `GET /api/sources/{id}`（#24 で取り込んだ YouTube のソース） | HTTP 200、`access-control-allow-origin: http://localhost:13000`。`youtube_video_id` は `8R-sWjGS6GM`、字幕は 153 行 |
+| 存在しない ID / UUID でない ID で `GET /api/sources/{id}` | 404 `NOT_FOUND` / 400 `INVALID_REQUEST`。画面はどちらも「この字幕は見つかりませんでした。…」とトップへのリンクを出す |
+| 上の 153 行で、前の行の終わりより先に次の行が始まる箇所 | 149 か所。重なったときは後から始まった行を今の行にする（設計書 5.3） |
+| `lib/cues.ts` を node で直接呼ぶ（その場で書いた確認用の呼び出し。リポジトリには入れていない） | 行 0〜3000ms と 2000〜5000ms が重なる時刻 2500ms では後の行、行と行の間（5500ms）と終わりの時刻ちょうど（7000ms）では null。`1200` → `00:01`、`3725000` → `1:02:05`。`I'm fine, thank you.` は `I'm` を 1 語とし、句読点と空白は単語に入らない。分けた結果をつなぐと元の本文に戻る |
+| 学習画面で YouTube の字幕を再生する（オーナーが操作。#24 で取り込んだ `8R-sWjGS6GM`、153 行） | 成功。再生中のセリフが緑でハイライトされ、字幕一覧が追従した。ログは `GET /api/sources/8c8ada35-…` が `200 OK` |
+| 学習画面で字幕の行を押す（オーナーが操作） | 成功。押した行の位置へ飛んで再生された |
+| 学習画面で `sample.srt` を開く（オーナーが操作） | 成功。動画は出ず、字幕の一覧だけが表示された。ログは `GET /api/sources/daca5ed7-…` が `200 OK` |
+
+### 確かめていないこと
+
+- 埋め込みでの再生が許可されていない動画のときの表示は確かめていない。
