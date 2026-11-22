@@ -27,7 +27,7 @@ def current_user(
     """
     token = _bearer_token(authorization)
     if token is None:
-        raise ApiError(401, "UNAUTHORIZED", UNAUTHORIZED_MESSAGE)
+        raise ApiError(403, "UNAUTHORIZED", UNAUTHORIZED_MESSAGE)
     try:
         claims = auth.verify_token(token)
     except auth.InvalidToken as exc:

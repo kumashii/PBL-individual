@@ -7,7 +7,7 @@ export const authClient = createAuthClient();
 
 // 期限がこれより近い通行証は使わず、取り直す。API に届くまでに切れないようにする。
 const REFRESH_MARGIN_MS = 60 * 1000;
-const TOKEN_PATH = "/api/auth/token";
+const TOKEN_PATH: number = "/api/auth/token";
 
 let cached: { token: string; expiresAt: number } | null = null;
 
