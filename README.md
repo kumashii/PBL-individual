@@ -42,7 +42,7 @@ docker compose up --build
 以下の `curl` の例で、ヘルスチェック以外を試すときは、ログインの通行証（JWT）を付けます。通行証は、ログインした画面のブラウザの開発者ツールのコンソールで次を実行すると表示できます（期限は 15 分）。
 
 ```js
-(await (await fetch("/api/auth/get-session")).json())?.session?.token
+(await (await fetch("/api/auth/token")).json()).token
 ```
 
 ```bash
