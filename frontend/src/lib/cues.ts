@@ -28,6 +28,14 @@ export function formatCueTime(ms: number): string {
 
 export type CueToken = { text: string; isWord: boolean };
 
+/**
+ * 辞書で引ける語か。数字を含む語（2026、3D など）は押せないようにする。
+ * バックエンドの整形（app/services/dictionary.py の normalize_word）と同じ形だけを通す。
+ */
+export function isLookupWord(text: string): boolean {
+  return /^[A-Za-z]+(?:['’][A-Za-z]+)*$/.test(text);
+}
+
 // 英字・数字の並びを 1 語とする。I'm や don't のように、間にアポストロフィがあるものも 1 語にまとめる。
 const WORD_PATTERN = /([A-Za-z0-9]+(?:['’][A-Za-z0-9]+)*)/;
 

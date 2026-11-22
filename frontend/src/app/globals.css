@@ -386,10 +386,131 @@ button.cue-time:focus-visible {
   overflow-wrap: anywhere;
 }
 
+/* 単語は押せるボタンにするが、本文の中では普通の文字と同じに見せ、触れたときだけ色を付ける。 */
 .word {
+  padding: 0 1px;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
   border-radius: 4px;
+  cursor: pointer;
 }
 
 .word:hover {
   background: var(--color-blue-soft);
+}
+
+.word:focus-visible {
+  outline: 2px solid var(--color-blue);
+  outline-offset: 1px;
+}
+
+.button-secondary {
+  padding: 12px 20px;
+  font: inherit;
+  font-weight: 800;
+  color: var(--color-blue);
+  background: var(--color-bg);
+  border: 2px solid var(--color-border);
+  border-radius: 12px;
+  box-shadow: 0 4px 0 var(--color-border);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.button-secondary:active {
+  transform: translateY(4px);
+  box-shadow: none;
+}
+
+.button-secondary:focus-visible {
+  outline: 3px solid var(--color-blue);
+  outline-offset: 3px;
+}
+
+/* 単語の意味の小窓。画面の下に重ねて出し、動画と字幕は見えたままにする。 */
+.word-popup {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  z-index: 10;
+  transform: translateX(-50%);
+  width: min(40rem, calc(100% - 32px));
+  max-height: 60vh;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px 20px;
+  background: var(--color-bg);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+}
+
+.word-popup-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.word-popup-word {
+  margin: 0;
+  font-size: 1.4rem;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.word-popup-pron {
+  color: var(--color-muted);
+}
+
+.word-popup .hint {
+  margin: 0;
+}
+
+.word-popup-body {
+  overflow-y: auto;
+}
+
+.meanings {
+  margin: 0;
+}
+
+.meaning + .meaning {
+  margin-top: 8px;
+}
+
+.meaning-part {
+  display: inline-block;
+  padding: 0 8px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--color-green-dark);
+  background: var(--color-green-soft);
+  border-radius: 999px;
+}
+
+.meanings dd {
+  margin: 4px 0 0;
+}
+
+.definitions {
+  margin: 0;
+  padding-left: 1.4em;
+}
+
+.word-popup-cue {
+  margin: 8px 0 0;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.word-popup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
+  padding-top: 4px;
 }

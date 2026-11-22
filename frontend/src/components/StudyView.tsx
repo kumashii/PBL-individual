@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { CueList } from "@/components/CueList";
+import { WordPopup, type WordLookup } from "@/components/WordPopup";
 import { YoutubePlayer, type YoutubePlayerHandle } from "@/components/YoutubePlayer";
-import { ApiError, getSource, type SourceDetail, type SubtitleCue } from "@/lib/api";
+import { ApiError, getSource, lookupWord, type SourceDetail, type SubtitleCue } from "@/lib/api";
 import { findCurrentCueIndex } from "@/lib/cues";
 
 type LoadState =
@@ -17,6 +18,12 @@ export function StudyView({ sourceId }: { sourceId: string }) {
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const [positionMs, setPositionMs] = useState(0);
   const playerRef = useRef<YoutubePlayerHandle>(null);
+  const [wordLookup, setWordLookup] = useState<WordLookup | null>(null);
+  const [wordCue, setWordCue] = useState<SubtitleCue | null>(null);
+  // 続けて別の単語を押したとき、先に押した単語の結果が後から届いても表示しないための番号。
+  const lookupSeqRef = useRef(0);
+  // 閉じたあと、押した単語にフォーカスを戻すため。
+  const wordTriggerRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -47,6 +54,32 @@ export function StudyView({ sourceId }: { sourceId: string }) {
 
   const onSeek = useCallback((cue: SubtitleCue) => {
     playerRef.current?.seekTo(cue.start_ms);
+  }, []);
+
+  const onWordClick = useCallback((word: string, cue: SubtitleCue) => {
+    const seq = lookupSeqRef.current + 1;
+    lookupSeqRef.current = seq;
+    wordTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setWordCue(cue);
+    setWordLookup({ status: "loading", word });
+    lookupWord(word)
+      .then((entry) => {
+        if (lookupSeqRef.current === seq) {
+          setWordLookup({ status: "ready", word, entry });
+        }
+      })
+      .catch((error: unknown) => {
+        if (lookupSeqRef.current === seq) {
+          setWordLookup({ status: "error", word, message: describeLookupError(error) });
+        }
+      });
+  }, []);
+
+  const onClosePopup = useCallback(() => {
+    lookupSeqRef.current += 1;
+    setWordLookup(null);
+    setWordCue(null);
+    wordTriggerRef.current?.focus();
   }, []);
 
   if (state.status === "loading") {
@@ -80,16 +113,22 @@ export function StudyView({ sourceId }: { sourceId: string }) {
         ) : null}
         <section className="card cue-panel" aria-labelledby="cue-list-title">
           <h2 id="cue-list-title">字幕（{loaded.cues.length}行）</h2>
-          {videoId !== null ? (
-            <p className="hint">行を押すと、そのセリフから再生します。</p>
-          ) : null}
+          <p className="hint">
+            {videoId !== null
+              ? "行を押すと、そのセリフから再生します。単語を押すと、意味が出ます。"
+              : "単語を押すと、意味が出ます。"}
+          </p>
           <CueList
             cues={loaded.cues}
             currentIndex={currentIndex}
             onSeek={videoId !== null ? onSeek : undefined}
+            onWordClick={onWordClick}
           />
         </section>
       </div>
+      {wordLookup !== null && wordCue !== null ? (
+        <WordPopup lookup={wordLookup} cueText={wordCue.text} onClose={onClosePopup} />
+      ) : null}
     </>
   );
 }
@@ -104,4 +143,20 @@ function describeLoadError(error: unknown): string {
     }
   }
   return "字幕を読み込めませんでした。しばらくしてから、ページを再読み込みしてください。";
+}
+
+// 辞書のエラーは、バックエンドが原因ごとの日本語（見つからない、辞書につながらない）を返すので、基本はそれを出す。
+function describeLookupError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === "NETWORK_ERROR") {
+      return "サーバーに接続できませんでした。アプリが起動しているか確認してください。";
+    }
+    if (error.message && error.status < 500) {
+      return error.message;
+    }
+    if (error.code === "EXTERNAL_API_ERROR" && error.message) {
+      return error.message;
+    }
+  }
+  return "意味を調べられませんでした。しばらくしてから、もう一度試してください。";
 }

@@ -6,6 +6,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.dictionary import router as dictionary_router
 from app.api.errors import ApiError, error_body
 from app.api.health import router as health_router
 from app.api.sources import router as sources_router
@@ -28,6 +29,7 @@ def configure_logging(level_name: str) -> None:
         "sources",
         "subtitle_parser",
         "youtube_transcript",
+        "dictionary",
     ):
         named = logging.getLogger(name)
         named.handlers.clear()
@@ -56,6 +58,7 @@ app.add_middleware(
 )
 app.include_router(health_router, prefix="/api")
 app.include_router(sources_router, prefix="/api")
+app.include_router(dictionary_router, prefix="/api")
 
 
 @app.exception_handler(ApiError)

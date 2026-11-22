@@ -369,17 +369,27 @@ GET /api/dictionary?word=hello
 Response:
 {
   "word": "hello",
-  "pronunciation": "/həˈloʊ/",
-  "definitions": [
-    "Used as a greeting or to begin a phone conversation."
+  "pronunciation": "/həˈləʊ/",
+  "meanings": [
+    {
+      "part_of_speech": "interjection",
+      "definitions": [
+        "A greeting used when answering the telephone."
+      ]
+    }
   ]
 }
 ```
 
-- `word` は必須。空や不正な値は `INVALID_REQUEST`
-- 語釈がない場合は `WORD_NOT_FOUND`（404）
-- 外部API障害は `EXTERNAL_API_ERROR`（502）
-- 候補の外部API: Free Dictionary API。エンドポイントやレスポンス差はサービス層で吸収し、上記の内部形式に正規化する
+- `word` は必須。受け取った語は、前後の空白と記号を外し、小文字にし、`’` を `'` に置き換えてから引く（例: `Hello,` → `hello`、`don’t` → `don't`）
+- 整形後に英字だけ（`I'm` のように間にアポストロフィを挟んだ形を含む）、64 文字以内でなければ `INVALID_REQUEST`（400）。数字や空の値も同じ。このときは外部APIを呼ばない
+- 語釈がない場合は `WORD_NOT_FOUND`（404）。外部APIが 200 でも語釈が空なら同じ扱いにする
+- `'s` で終わる語（`world's`、`it's`）が見つからないときは、`'s` を外して 1 回だけ引き直す。応答の `word` は実際に引けた語（`world`）にする
+- 外部APIの接続失敗、タイムアウト（5 秒）、404 以外のエラー、想定しない応答は `EXTERNAL_API_ERROR`（502）
+- `pronunciation` は、見出しの `phonetic`、無ければ `phonetics` の中で最初に文字のあるもの。どちらも無ければ `null`
+- `meanings` は品詞ごとにまとめ、辞書に出てきた順に並べる。語源ごとに見出しが分かれていても、同じ品詞は 1 つにまとめる。語釈は品詞ごとに最大 3 件
+- 外部API: Free Dictionary API（`https://api.dictionaryapi.dev/api/v2/entries/en/{word}`。無料、登録不要）。エンドポイントやレスポンス差はサービス層で吸収し、上記の内部形式に正規化する
+- 辞書の応答はキャッシュしない（2.1 の `word_cache` は将来の検討）
 - FR-010 実装後は、レスポンスに `katakana`（例: `"ハロー"`）を追加する。CMUdict で変換できない場合は `null` とする
 
 ### 3.6 単語帳API
@@ -594,7 +604,7 @@ Response:
 | `app.services.grammar` | 文法解説の生成（Groq 等）とキャッシュ参照（FR-011 実装時） |
 | `app.services.ai_usage` | 日次の使用回数の取得・加算と上限判定（FR-012 実装時） |
 | `app.models` | SQLAlchemy モデル。現時点は sources と subtitle_cues。vocabulary_items、および FR-011 / FR-012 の cache / usage はそれぞれの実装時に追加する |
-| `app.schemas` | リクエスト / レスポンスの Pydantic スキーマ。現時点は sources の仮作成・一覧・取り込み・取得 |
+| `app.schemas` | リクエスト / レスポンスの Pydantic スキーマ。現時点は sources の仮作成・一覧・取り込み・取得と、辞書の応答 |
 | `app.database` | DB セッションと接続 |
 | `app.config` | 環境変数から設定を読み込む |
 
@@ -610,14 +620,14 @@ Response:
 | `components/SubtitleFileImportForm` | 字幕ファイル（.srt / .vtt）の選択と送信 |
 | `components/SourceList` | 取り込んだソースの一覧（種類、タイトル、日時）。直前に取り込んだものを強調する |
 | `app/study/[sourceId]/page` | 学習画面。URL の `sourceId` を `StudyView` に渡す |
-| `components/StudyView` | 学習画面の状態（字幕の読み込み、再生位置、今の行）を持ち、プレイヤーと字幕一覧をつなぐ。ファイルの字幕ではプレイヤーを出さない |
+| `components/StudyView` | 学習画面の状態（字幕の読み込み、再生位置、今の行、調べている単語）を持ち、プレイヤー・字幕一覧・単語ポップアップをつなぐ。ファイルの字幕ではプレイヤーを出さない |
 | `app/vocabulary/page` | 単語帳一覧 |
 | `components/YoutubePlayer` | YouTube IFrame Player のラップ。再生位置の通知とシーク |
 | `components/CueList` | 字幕一覧、現在行のハイライトと追従、行クリック。単語を 1 語ずつ分けて表示する |
-| `components/WordPopup` | 意味・発音・（FR-010 実装後は）カタカナ読みの表示と保存 |
+| `components/WordPopup` | 意味・品詞・発音・（FR-010 実装後は）カタカナ読みの表示と保存。保存ボタンは #6 まで押せない |
 | `components/GrammarPanel` | セリフの文法解説の表示（FR-011 実装時） |
 | `components/AiUsageCounter` | AI 使用回数と上限の表示（FR-012 実装時） |
-| `lib/api` | バックエンド API クライアント。現時点は sources の一覧と詳細（字幕つき）、YouTube とファイルの取り込み。エラーは `code` と `status` を持つ `ApiError` にそろえる |
+| `lib/api` | バックエンド API クライアント。現時点は sources の一覧と詳細（字幕つき）、YouTube とファイルの取り込み、辞書。エラーは `code` と `status` を持つ `ApiError` にそろえる |
 | `lib/importMessages` | 取り込みのエラーを画面に出す日本語にする。送る前のファイルの確認（形式と 2MB） |
 | `lib/cues` | 再生位置から今の行を探す、時刻の表示、本文を単語とそれ以外に分ける |
 
@@ -680,7 +690,12 @@ Response:
 - `source_type=file` かつ `youtube_video_id` がない場合は、左側のプレイヤーを出さず、字幕一覧のみを表示する。行は押せない
 - 幅が 900px 以上では動画（左）と字幕一覧（右）を横に並べ、それより狭い画面では縦に積む。字幕一覧は枠の中でスクロールする
 - 動画が埋め込みでの再生を許可していないときなどは、プレイヤーの下に理由を出す。字幕一覧はそのまま読める
-- 字幕の本文は、単語ごとに別の要素にして表示する（5.4）。押したときに意味を出す処理は #5 で付ける。それまでは、単語を押しても行を押したのと同じ動きになる
+- 字幕の本文の単語は、1 語ずつ押せるボタンにする（5.4）。押すと `GET /api/dictionary` で意味を引き、画面の下にポップアップを出す。単語を押しても、行の移動（シーク）はしない。動画も止めない
+- ポップアップは画面を覆わない下寄せの小窓にし、動画と字幕を見たまま読めるようにする。見出しの語、発音記号、品詞ごとの語釈（最大 3 件）、出てきたセリフを出す。品詞はよく出るもの（名詞・動詞など）に日本語を添える
+- 調べている間は「意味を調べています…」、見つからない・辞書につながらないときは API の `message` を赤い帯で出す。学習画面はそのまま使える
+- 続けて別の単語を押したときは、最後に押した単語の結果だけを出す（先に押した単語の結果が後から届いても捨てる）
+- 「閉じる」か Esc で閉じ、押した単語にフォーカスを戻す。開いたときは「閉じる」にフォーカスを移す
+- 「単語帳に保存」ボタンは置くが、#6（FR-005）まで押せない（「準備中」と表示する）
 - ヘッダーの連続学習日数と XP は、画面をまたいで表示する。AI 使用回数（例: `AI 3/1000`）は FR-012 実装後に出す
 - 単語ポップアップのカタカナ読みは FR-010 実装後に出す
 
@@ -707,7 +722,7 @@ Response:
 | 学習画面 | `/study/[sourceId]` | FR-003, FR-004, FR-005（保存）。MVP 後は FR-010, FR-011, FR-012 |
 | 単語帳 | `/vocabulary` | FR-005（一覧・削除・出典へ戻る）。MVP 後は FR-010（カタカナ） |
 
-上表は目標の対応である。`/` の FR-001 と FR-002（URL 入力とファイル選択）、学習画面の FR-003（動画と字幕の同期）は実装済みである。学習画面の FR-004 / FR-005 と単語帳は未実装である。
+上表は目標の対応である。`/` の FR-001 と FR-002（URL 入力とファイル選択）、学習画面の FR-003（動画と字幕の同期）と FR-004（単語の意味）は実装済みである。学習画面の FR-005（保存）と単語帳は未実装である。
 
 ### 5.3 プレイヤーと字幕の同期
 
@@ -724,6 +739,9 @@ Response:
 - クリックされた語を対象とする（行全体ではない）
 - 前後の句読点を除き、辞書引き用に正規化する（大文字小文字の差は辞書側またはサービス層で吸収する）
 - 画面では、英字と数字の並びを 1 語とする。`I'm` や `don't` のように間にアポストロフィがあるものは 1 語にまとめる。空白や句読点は単語に含めない（`lib/cues` の `splitCueText`）
+- 押せるのは英字だけの語（`lib/cues` の `isLookupWord`）。`2026` や `3D` のように数字を含む語は押せない。バックエンドの整形（3.5）と同じ形にそろえる
+- 辞書で引く前の整形（小文字、前後の記号、`’`）はバックエンドが行う。画面は押した語をそのまま送る
+- `I'm` や `you're` などの短縮形は、辞書に無いことが多い。そのときは見つからない旨を出す。`'s` だけは外して引き直す（3.5）
 - フレーズ選択は MVP の対象外とする（単一トークンを基本とする）
 
 ### 5.5 画面の見た目
@@ -860,7 +878,7 @@ Response:
 | テスト | pytest 9.2、httpx 0.28 | 開発用の依存として `requirements-dev.txt` に置く。API は FastAPI の TestClient で呼ぶ（16 章） |
 | 字幕取得 | youtube-transcript-api 1.2.5 | 非公式。差し替え可能なサービス層（`app.services.youtube_transcript`）に閉じる。通信は requests 2.34。タイトルは oEmbed（標準ライブラリの urllib） |
 | 字幕解析 | 自前パーサ（`app.services.subtitle_parser`） | `.srt` / `.vtt`。アップロードの受け取りに python-multipart 0.0.34 |
-| 辞書参照 | Free Dictionary API（候補） | バックエンドから呼び出す |
+| 辞書参照 | Free Dictionary API | 無料、登録不要。バックエンドから requests で呼び出す（タイムアウト 5 秒）。`app.services.dictionary` に閉じる |
 | カタカナ読み | CMU Pronouncing Dictionary | 無料。ARPAbet からカタカナへ変換する。FR-010 実装時 |
 | 文法解説 | Groq API（第一候補） | 無料枠。モデル例: `gpt-oss-120b`。日次上限の目安は 1,000 リクエスト。FR-011 実装時 |
 
@@ -898,7 +916,7 @@ Response:
 | FRONTEND_PORT | ホストに公開する Next.js ポート | 3000 |
 | FRONTEND_ORIGIN | CORS で許可するオリジン | http://localhost:3000 |
 | NEXT_PUBLIC_API_BASE_URL | フロントから見た API のベース URL | http://localhost:8000 |
-| DICTIONARY_API_BASE_URL | 辞書APIのベース URL（任意） | （候補サービスの URL。確定後に記入） |
+| DICTIONARY_API_BASE_URL | 辞書APIのベース URL（任意）。空なら Free Dictionary API の既定の URL を使う | （空） または https://api.dictionaryapi.dev/api/v2/entries/en |
 | GROQ_API_KEY | Groq API キー（FR-011 実装時） | （実値は `.env` のみ。`.env.example` には空またはダミー） |
 | GROQ_MODEL | 文法解説に使うモデル名 | gpt-oss-120b |
 | GROQ_DAILY_REQUEST_LIMIT | 1 日あたりの AI リクエスト上限 | 1000 |
@@ -998,6 +1016,7 @@ PBL-individual/
         ├── test_health.py
         ├── test_sources.py
         ├── test_source_import.py
+        ├── test_dictionary.py
         ├── test_subtitle_parser.py
         └── test_youtube_transcript.py
 ```
@@ -1131,9 +1150,9 @@ volumes:
 
 1. ユーザーが字幕内の単語をクリックする
 2. フロントエンドが `GET /api/dictionary?word=...` を呼び出す
-3. バックエンドが外部辞書APIの応答を正規化して返す
+3. バックエンドが語を整形し、外部辞書APIの応答を正規化して返す
 4. ポップアップに意味と発音を表示する
-5. 保存時、`POST /api/vocabulary` に単語と出典セリフを渡す
+5. 保存時、`POST /api/vocabulary` に単語と出典セリフを渡す（#6 で付ける）
 6. 単語帳画面は `GET /api/vocabulary` で一覧する
 
 ### 14.4 文法解説を表示する（FR-011 / FR-012 実装時）
@@ -1207,6 +1226,7 @@ backend コンテナの中で実行する。DB コンテナが起動している
 - テストでは YouTube にも oEmbed にも接続しない。API のテストでは `app.services.youtube_transcript` の `fetch_english_transcript` と `fetch_video_title` を差し替える
 - サービスの単体テストでは、`YouTubeTranscriptApi` と `urllib.request.urlopen` を差し替えて、エラーの対応とタイトルの読み取りを確かめる
 - 字幕ファイルのサンプルは `backend/tests/fixtures/` に置く
+- テストでは辞書APIにも接続しない。`app.services.dictionary` の `requests.get` を差し替え、成功・404・タイムアウト・想定しない応答を作る。応答の例は、実際の Free Dictionary API の形を縮めてテストの中に書く
 
 ---
 
@@ -1225,3 +1245,4 @@ backend コンテナの中で実行する。DB コンテナが起動している
 | 0.9 | 2026-11-21 | Griff | `subtitle_cues` のマイグレーション（0002）、`POST /api/sources/youtube`・`POST /api/sources/files`・`GET /api/sources/{source_id}` の詳細（URL の形、字幕の優先順、タイトル、エラーの message、解析の規則）を追記。技術スタックの版、タイムアウト、テストでの外部サービスの差し替え（16.4）を追記 |
 | 0.10 | 2026-11-22 | Griff | トップ画面（5.1）を URL 入力とファイル選択に置き換えた。取り込み中・成功・失敗の表示と、送る前のファイルの確認を追記。フロントエンドのモジュール（4.2）とディレクトリ構成を更新し、仮のフォームを外した |
 | 0.11 | 2026-11-22 | Griff | 学習画面（5.1）の読み込み失敗・ファイルの字幕・並べ方・再生できない動画の扱いを追記。同期（5.3）に、位置の読み取り間隔、重なった行の扱い、枠の中のスクロールを追記。単語の分け方（5.4）、トップから学習画面への導線、モジュール（4.2）、ディレクトリ構成、データフロー（14.1 / 14.2）を更新 |
+| 0.12 | 2026-11-22 | Griff | 単語の意味取得API（3.5）の応答を品詞ごとの `meanings` に変え、語の整形、`'s` の引き直し、エラーの条件、外部APIを Free Dictionary API に確定した。学習画面（5.1）に単語ポップアップの動きを追記。単語の切り出し（5.4）、モジュール（4.1 / 4.2）、技術スタック、環境変数、データフロー（14.3）、テストでの差し替え（16.4）、ディレクトリ構成を更新 |

@@ -275,3 +275,43 @@ PR #29 のレビューで挙がった点を直した。`YoutubePlayer.tsx` の `
 ### 確かめていないこと
 
 - 「片付けのあとに `onReady` が届く」状況は、YouTube からの知らせの届く時刻しだいで、手で狙って起こせない。フロントエンドの自動テスト（任意）もないため、直したことはコードの読み合わせで確かめた。
+
+## 2026-11-22 単語の意味の表示（issue #5、`feature/5-word-popup`）
+
+`dev` から切ったブランチで、`GET /api/dictionary` と学習画面の単語ポップアップを確認した。自動テストでは辞書 API に接続しない。動いているバックエンドからは、本物の Free Dictionary API を引いて確かめた。ブラウザの自動操作は使えないため、ポップアップはオーナーが画面で確かめ、結果はバックエンドのログと画面のスクリーンショットで突き合わせた。
+
+### 確認内容
+
+- 型チェックと、バックエンドの自動テストが通る
+- 本物の辞書で、意味・品詞・発音記号が返る。見つからない語、英字でない語、`'s` の付いた語が、設計書 3.5 のとおりに扱われる
+- 画面が呼ぶ `GET /api/dictionary` が、CORS を含めて応える
+- 学習画面で単語を押すと、意味と発音記号が出る。辞書にない単語でも画面が壊れず、メッセージが出る
+- ポップアップは「閉じる」と Esc で閉じる。単語を押しても動画の再生位置は変わらない
+
+### 結果
+
+| 確認 | 結果 |
+|------|------|
+| `docker compose exec frontend npx tsc --noEmit` | 成功（エラーなし） |
+| `docker compose exec backend pytest` | `128 passed, 1 warning`（88 件から 40 件増えた。`test_dictionary.py`） |
+| `GET /api/dictionary?word=Hello,`（本物の辞書） | HTTP 200。`word` は `hello`、`pronunciation` は `/həˈləʊ/`、品詞は noun・verb・interjection の順、interjection の語釈は 3 件に絞られている |
+| `GET /api/dictionary?word=running` | HTTP 200。`/ˈɹʌnɪŋ/`、verb・noun・adjective など |
+| `GET /api/dictionary?word=qzxqzx` | HTTP 404 `WORD_NOT_FOUND`「「qzxqzx」の意味は辞書に見つかりませんでした。」。ログは `[WARNING] [dictionary] word not found` |
+| `GET /api/dictionary?word=I'm` | HTTP 404 `WORD_NOT_FOUND`。Free Dictionary API には `i'm`・`it's`・`you're`・`can't` が無い（`don't` はある） |
+| `GET /api/dictionary?word=world's` / `it's` | HTTP 200。`'s` を外して引き直し、`word` は `world` / `it` |
+| `GET /api/dictionary?word=123` | HTTP 400 `INVALID_REQUEST`「英語の単語（英字）だけを調べられます。」。辞書 API は呼ばない |
+| Origin `http://localhost:13000` から `GET /api/dictionary?word=qzxqzx` | `access-control-allow-origin: http://localhost:13000`。エラーの `message` を画面が読める |
+| `GET http://localhost:13000/study/{YouTube のソースの id}` | HTTP 200 |
+| 学習画面（YouTube の字幕）で単語を押す（オーナーが操作） | 成功。意味と発音記号が出た。ログでは画面から 18 回引いて、すべて `200 OK`（`knows`、`We`、`failed`、`capable`、`journey` など） |
+| 同じ画面で `Nobody's` を押す（オーナーが操作） | 成功。`nobody's` は辞書に無く（ログは `[WARNING] [dictionary] word not found: word=nobody's`）、`nobody` で引き直して `200 OK` |
+| 学習画面（`sample.srt`）で `I'm` を押す（オーナーが操作） | 成功。画面は壊れず、赤い帯で「「i'm」の意味は辞書に見つかりませんでした。」と出た。出てきたセリフ `I'm fine, thank you.`、押せない「単語帳に保存（準備中）」、「閉じる」も表示された（スクリーンショットで確認） |
+| ポップアップを「閉じる」と Esc で閉じる。単語を押したときの再生位置（オーナーが操作） | 成功。どちらでも閉じた。単語を押しても再生位置は変わらなかった |
+
+### 確かめていないこと
+
+- 辞書 API が止まっているとき（502）の画面の表示は、自動テストで API の応答だけを確かめた。画面では確かめていない。
+
+### 既知の問題
+
+- `I'm`、`you're`、`can't` などの短縮形は、Free Dictionary API に無いため「見つかりませんでした」になる。`'s` だけは外して引き直す。
+- 辞書の応答はキャッシュしていない。同じ単語を押すたびに Free Dictionary API を呼ぶ。
