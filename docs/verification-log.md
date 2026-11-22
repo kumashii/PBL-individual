@@ -179,3 +179,40 @@ PostgreSQL は `source_type IN ('youtube', 'file')` を `= ANY (ARRAY[...])` と
 - 2MB の上限は、ファイルを読むときに確かめている。アップロードの本文そのものの大きさは制限していない（Starlette が一時ファイルに受け取る）。
 - 確認で取り込んだ 5 件のソース（`Me at the zoo`、`Rick Astley - …`、`sample.srt`、`sample.vtt`、`big.srt`）は、手元の開発用 DB に残っている。最後にマイグレーションを戻して当て直したため、これらの字幕の行は消えている。不要なら `docker compose down -v` で DB ごと作り直せる。
 - この確認をした Mac では、別のプロジェクトのコンテナが 3000・8000・5432 番ポートを使っていた。`POSTGRES_PORT=55432 BACKEND_PORT=18000 FRONTEND_PORT=13000` を付けて起動した。
+
+## 2026-11-22 トップ画面の字幕の取り込み（issue #24、`feature/24-top-page-import`）
+
+`dev` から切ったブランチで、トップ画面の URL 入力とファイル選択を確認した。フロントエンドの自動テストは入れていない（`docs/workflow-rules.md` の「テストの方針」で任意）。ブラウザの自動操作は使えなかったため、画面の操作はオーナーが手で行い、結果はバックエンドのログで突き合わせた。
+
+### 確認内容
+
+- 型チェックと、バックエンドの自動テストが通る
+- トップ画面に、YouTube の入力欄、ファイルの選択欄、取り込んだ字幕の一覧が出る
+- 画面から YouTube の URL を入れると、字幕が保存され、件数とタイトルが出る
+- 画面が呼ぶ API（multipart と JSON）が、CORS を含めて応える。エラーのときも、日本語の `message` が画面に届く
+
+### 結果
+
+| 確認 | 結果 |
+|------|------|
+| `docker compose exec frontend npx tsc --noEmit` | 成功（エラーなし） |
+| `docker compose exec backend pytest` | `88 passed, 1 warning`（バックエンドは変えていない） |
+| `GET http://localhost:13000/` の HTML | 「YouTube から学ぶ」「または、字幕ファイルを読み込む」「取り込んだ字幕」、ボタン「字幕を取り込む」「ファイルを取り込む」、ファイル欄の `accept=".srt,.vtt"` がある。仮のフォーム（表示名）は無い |
+| 画面から本物の YouTube の URL を取り込む（オーナーが操作） | 成功。動画のタイトルが表示された。ログは `transcript fetched: video_id=8R-sWjGS6GM language=en generated=True cue_count=153` と `201 Created`。人が付けた英語字幕が無い動画で、自動生成の字幕が使われた |
+| 同じ動画をもう一度取り込む（オーナーが操作） | 成功。別のソースとして保存された（`id` が異なる） |
+| 画面の YouTube 欄で、取り込めない入力を送る（オーナーが操作） | API は 400 を返した（7 回）。画面に出た文言は記録していない |
+| Origin `http://localhost:13000` から `POST /api/sources/files`（`sample.srt`、multipart） | HTTP 201、`cue_count` は 3、`access-control-allow-origin: http://localhost:13000` |
+| 同じ Origin から `.txt` を送る | HTTP 400 `UNSUPPORTED_SUBTITLE_FORMAT`。CORS のヘッダーが付き、画面がメッセージを読める |
+| 同じ Origin から YouTube 以外の URL | HTTP 400 `INVALID_REQUEST`。CORS のヘッダーが付く |
+| `OPTIONS /api/sources/youtube`（`Content-Type` の事前確認） | HTTP 200、`access-control-allow-headers: content-type` |
+
+### 確かめていないこと
+
+- **画面からのファイルの取り込み（.srt / .vtt）は、手で確かめていない。** 同じ形の通信はコマンドで確かめたが、ブラウザでファイルを選んでボタンを押す流れは未確認である。issue #24 の完了条件のうち、この項目は未確認のまま PR を出した。
+- 取り込み中の表示（ボタンが「取り込み中…」になり、押せなくなる）、失敗したときの赤い帯の文言、送る前のファイルの確認（2MB と拡張子）は、画面では確かめていない。
+
+### 既知の問題
+
+- 予期しない例外で 500 が返ると、その応答には CORS のヘッダーが付かない（FastAPI の `ServerErrorMiddleware` が CORS より外側にあるため）。このとき画面には「サーバーに接続できませんでした。…」と出る。#24 の範囲外のため、直していない。
+- 画面を開いたまま開発サーバーを作り直すと、ブラウザ側に `ChunkLoadError`（ホットリロード用のファイルの読み込み失敗）が出ることがある。ページを再読み込みすれば直る。開発時だけの動きで、アプリの不具合ではない。
+- この確認をした Mac では、別のプロジェクトのコンテナが 3000・8000・5432 番ポートを使っていた。`POSTGRES_PORT=55432 BACKEND_PORT=18000 FRONTEND_PORT=13000 NEXT_PUBLIC_API_BASE_URL=http://localhost:18000 FRONTEND_ORIGIN=http://localhost:13000` を付けて起動した。
