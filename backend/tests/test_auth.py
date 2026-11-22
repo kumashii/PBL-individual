@@ -199,7 +199,10 @@ def test_first_request_creates_user_and_reuses_it(anon_client: TestClient, db_se
     token = make_token("auth-user-new", email="new@example.com", name="New")
 
     first = anon_client.get("/api/vocabulary", headers=auth_header(token))
+    # 本番ではリクエストの終わりにセッションを閉じ、確定していない書き込みは消える。テストでも同じにする。
+    db_session.rollback()
     second = anon_client.get("/api/vocabulary", headers=auth_header(token))
+    db_session.rollback()
 
     assert first.status_code == 200 and second.status_code == 200
     users = db_session.scalars(select(User).where(User.auth_user_id == "auth-user-new")).all()
@@ -210,6 +213,7 @@ def test_first_request_creates_user_and_reuses_it(anon_client: TestClient, db_se
 
 def test_user_email_follows_token(anon_client: TestClient, db_session: Session, user: User) -> None:
     anon_client.get("/api/vocabulary", headers=auth_header(make_token(USER_A_SUB, email="changed@example.com")))
+    db_session.rollback()
 
     db_session.refresh(user)
     assert user.email == "changed@example.com"

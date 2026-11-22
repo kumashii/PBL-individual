@@ -23,7 +23,7 @@ def current_user(
 
     通行証が無い・壊れている・期限切れ・改ざん・発行元違いは、どれも UNAUTHORIZED（401）。
     理由は利用者に見せず、ログにだけ残す（どこが違うかを外に教えないため）。
-    初めての人は users に行を作るので、ここで確定（commit）する。
+    初めての人は users に行を作り、メールや名前が変わっていれば直すので、ここで確定（commit）する。
     """
     token = _bearer_token(authorization)
     if token is None:
@@ -35,8 +35,9 @@ def current_user(
         raise ApiError(401, "UNAUTHORIZED", UNAUTHORIZED_MESSAGE) from exc
 
     user = auth.get_or_create_user(session, claims)
-    if session.new or session.dirty:
-        session.commit()
+    # 条件を付けずに確定する。新しい行は begin_nested の中で flush 済みで、session.new に残らない。
+    # 「session.new か dirty のときだけ」にすると、読むだけの API では行が毎回取り消されていた（手元の検証で発見）。
+    session.commit()
     return user
 
 
