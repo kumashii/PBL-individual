@@ -63,6 +63,9 @@ export function AppHeader() {
             </span>
           )}
         </Link>
+        <Link href="/review" className="header-link" aria-current={pathname === "/review" ? "page" : undefined}>
+          復習
+        </Link>
         <span className="header-user">
           <span className="header-user-email" title={user.email}>
             {user.email}

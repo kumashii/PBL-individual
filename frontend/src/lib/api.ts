@@ -53,7 +53,15 @@ export type VocabularyItem = {
   source_id: string | null;
   cue_id: string | null;
   created_at: string;
+  /** 復習カードの結果（issue #45）。unknown: まだ答えていない / learning: まだ / known: 覚えた。 */
+  review_status: ReviewStatus;
+  last_reviewed_at: string | null;
 };
+
+export type ReviewStatus = "unknown" | "learning" | "known";
+
+/** 復習カードで押した答え。「覚えた」か「まだ」。 */
+export type ReviewResult = Exclude<ReviewStatus, "unknown">;
 
 export type VocabularyItemCreate = {
   word: string;
@@ -198,6 +206,15 @@ export async function saveVocabularyItem(
     body: JSON.stringify(input),
   });
   return { item: body, created: status === 201 };
+}
+
+/** 復習カードの答えを記録する（issue #45）。最後の答えで上書きされる。 */
+export function reviewVocabularyItem(itemId: string, result: ReviewResult): Promise<VocabularyItem> {
+  return request<VocabularyItem>(`/api/vocabulary/${encodeURIComponent(itemId)}/review`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ result }),
+  });
 }
 
 export async function deleteVocabularyItem(itemId: string): Promise<void> {

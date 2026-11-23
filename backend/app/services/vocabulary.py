@@ -1,4 +1,4 @@
-"""単語帳の保存・一覧・削除の中身。
+"""単語帳の保存・一覧・削除と、復習カードの結果の記録の中身。
 
 API の入口（app/api/vocabulary.py）からも、テストからも呼べるようにする（docs/workflow-rules.md「コードの書き方」）。
 保存の確定（commit）はしない。入口がまとめて行う。
@@ -7,6 +7,7 @@ API の入口（app/api/vocabulary.py）からも、テストからも呼べる�
 
 import uuid
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -87,13 +88,40 @@ def list_items(session: Session, user_id: uuid.UUID) -> list[VocabularyItem]:
     )
 
 
+def record_review(
+    session: Session,
+    user_id: uuid.UUID,
+    item_id: uuid.UUID,
+    result: str,
+) -> VocabularyItem | None:
+    """復習カードの答え（known: 覚えた / learning: まだ）を記録する（issue #45）。
+
+    見つからない・他人の分なら None（他人の ID があるかを外に漏らさないため）。
+    何度答えても、最後の答えで上書きする。履歴は持たない（間隔反復は入れないとオーナーと決めたため）。
+    """
+    item = _find_own(session, user_id, item_id)
+    if item is None:
+        return None
+    item.review_status = result
+    item.last_reviewed_at = datetime.now(timezone.utc)
+    session.flush()
+    return item
+
+
 def delete_item(session: Session, user_id: uuid.UUID, item_id: uuid.UUID) -> bool:
     """1 件を消す。見つからない・他人の分なら False（他人の ID があるかを外に漏らさないため）。"""
-    item = session.get(VocabularyItem, item_id)
-    if item is None or item.user_id != user_id:
+    item = _find_own(session, user_id, item_id)
+    if item is None:
         return False
     session.delete(item)
     return True
+
+
+def _find_own(session: Session, user_id: uuid.UUID, item_id: uuid.UUID) -> VocabularyItem | None:
+    item = session.get(VocabularyItem, item_id)
+    if item is None or item.user_id != user_id:
+        return None
+    return item
 
 
 def _resolve_source_id(

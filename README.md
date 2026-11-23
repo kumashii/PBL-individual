@@ -136,7 +136,14 @@ curl -fsS http://localhost:8000/api/vocabulary
 
 # 削除（{item_id} は上の応答の id）
 curl -fsS -X DELETE http://localhost:8000/api/vocabulary/{item_id}
+
+# 復習カードの答えを記録する（result は known＝覚えた / learning＝まだ）
+curl -fsS -X POST http://localhost:8000/api/vocabulary/{item_id}/review \
+  -H 'Content-Type: application/json' \
+  -d '{"result":"known"}'
 ```
+
+復習は画面の「復習」（`/review`）から行います。単語帳の単語をカードで出し、めくって意味を見たら「覚えた」「まだ」を押します。次に開いたときは、「まだ」と、まだ答えていない単語から出します。
 
 新しく保存すると HTTP 201、同じ字幕行の同じ単語がもうあるときは HTTP 200 で、すでにある 1 件を返します（二重には保存しません）。英字でない単語は HTTP 400 `INVALID_REQUEST`、存在しない ID の削除は HTTP 404 `NOT_FOUND` です。
 

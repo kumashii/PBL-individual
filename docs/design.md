@@ -86,6 +86,8 @@ erDiagram
         UUID source_id FK
         UUID cue_id FK
         TIMESTAMPTZ created_at
+        VARCHAR review_status
+        TIMESTAMPTZ last_reviewed_at
     }
     grammar_explanation_cache {
         UUID id PK
@@ -200,9 +202,12 @@ erDiagram
 | source_id | UUID | YES | NULL | 出典ソース。削除済みなら NULL |
 | cue_id | UUID | YES | NULL | 出典の字幕行。削除済みなら NULL |
 | created_at | TIMESTAMPTZ | NO | now() | 保存日時 |
+| review_status | VARCHAR(16) | NO | 'unknown' | 復習カードの最後の答え。`unknown`（まだ答えていない）/ `learning`（まだ）/ `known`（覚えた）。0005 で追加（issue #45） |
+| last_reviewed_at | TIMESTAMPTZ | YES | NULL | 最後に復習で答えた日時。0005 で追加 |
 
 **制約**:
 
+- CHECK (`review_status` IN ('unknown', 'learning', 'known'))（`ck_vocabulary_items_review_status`）
 - FOREIGN KEY (`source_id`) REFERENCES `sources(id)` ON DELETE SET NULL
 - FOREIGN KEY (`cue_id`) REFERENCES `subtitle_cues(id)` ON DELETE SET NULL
 - FOREIGN KEY (`user_id`) REFERENCES `users(id)` ON DELETE CASCADE（`fk_vocabulary_items_user_id_users`）
@@ -216,6 +221,8 @@ erDiagram
 - INDEX (`user_id`, `created_at`)（`ix_vocabulary_items_user_id_created_at`）
 
 マイグレーション（リビジョン `0003_vocabulary_items`）でこの表を作る。制約名は `fk_vocabulary_items_source_id_sources`、`fk_vocabulary_items_cue_id_subtitle_cues`、`uq_vocabulary_items_word_cue_id`、インデックス名は `ix_vocabulary_items_created_at`、`ix_vocabulary_items_word` とする。`word` は辞書で引くときと同じ形（3.5。小文字、前後の記号なし）で保存する。`definition` には、ポップアップに出した品詞ごとの語釈を、品詞ごとに 1 行（`名詞: 語釈1 / 語釈2`）にして改行でつないで保存する。
+
+マイグレーション（リビジョン `0005_vocabulary_review`）で `review_status` と `last_reviewed_at` を足す。列を足すだけで、既存の行は `unknown` になる。答えの履歴は持たず、最後の答えで上書きする（間隔をあけて出し直す仕組みは入れないとオーナーと決めたため。issue #45）。
 
 #### grammar_explanation_cache テーブル（FR-011 実装時）
 
@@ -491,7 +498,9 @@ Response:
   "source_sentence": "Hello, how are you?",
   "source_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
   "cue_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
-  "created_at": "2026-11-21T13:05:00+09:00"
+  "created_at": "2026-11-21T13:05:00+09:00",
+  "review_status": "unknown",
+  "last_reviewed_at": null
 }
 ```
 
@@ -510,10 +519,24 @@ Response:
       "source_sentence": "Hello, how are you?",
       "source_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
       "cue_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
-      "created_at": "2026-11-21T13:05:00+09:00"
+      "created_at": "2026-11-21T13:05:00+09:00",
+      "review_status": "known",
+      "last_reviewed_at": "2026-11-23T10:00:00+09:00"
     }
   ]
 }
+```
+
+```
+POST /api/vocabulary/{item_id}/review
+- 復習カードの答えを記録する（FR-006、issue #45）
+
+Request:
+{
+  "result": "known"
+}
+
+Response: 単語帳の 1 件（POST /api/vocabulary の応答と同じ形。review_status と last_reviewed_at が更新される）
 ```
 
 ```
@@ -533,6 +556,7 @@ Response:
 - `cue_id` があれば、その字幕行が存在すること、`source_id` もあればその行がそのソースのものであることを確かめる。合わなければ `INVALID_REQUEST`。`cue_id` だけ渡されたときは、`source_id` を字幕行から埋める（単語帳から学習画面へ戻るため）
 - 同じ `word` と `cue_id` がすでにあるときは、新しく保存せず、すでにある 1 件を HTTP 200 で返す（エラーにしない）。新しく保存したときは HTTP 201
 - 一覧は `created_at` の新しい順、同じ時刻なら `id` の降順。件数が少ない単一利用者の MVP のため、ページ分けはしない
+- 復習の答え（`POST /api/vocabulary/{item_id}/review`）の `result` は `known`（覚えた）か `learning`（まだ）だけ。`unknown` や知らない値、知らない項目は `INVALID_REQUEST`（400）。存在しない ID と他人の単語は `NOT_FOUND`（404）。何度答えても最後の答えで上書きし、`last_reviewed_at` を今の時刻にする
 
 ### 3.7 カタカナ読みAPI（FR-010 実装時）
 
@@ -672,7 +696,7 @@ Response:
 | `app.api.deps` | 入口で共通に使う依存。`current_user` が `Authorization: Bearer` の JWT を確かめ、ログイン中の利用者を返す（初めての人は `users` に作って確定する） |
 | `app.api.sources` | ソースのエンドポイント。仮の作成と一覧、YouTube 字幕の取り込み、字幕ファイルの取り込み、ソースの取得 |
 | `app.api.dictionary` | 単語の意味取得エンドポイント |
-| `app.api.vocabulary` | 単語帳の作成・一覧・削除エンドポイント |
+| `app.api.vocabulary` | 単語帳の作成・一覧・削除と、復習の答えの記録のエンドポイント |
 | `app.api.pronunciation` | カタカナ読みエンドポイント（FR-010 実装時） |
 | `app.api.explanations` | 文法解説エンドポイント（FR-011 実装時） |
 | `app.api.ai_usage` | AI 使用状況エンドポイント（FR-012 実装時） |
@@ -684,7 +708,7 @@ Response:
 | `app.services.inflection` | 変化形（`failed`、`friends`）の元の形の候補を作り、英和辞書で引き直す。「〜する」を「〜した」にする（issue #43） |
 | `app.services.auth` | Neon Auth の JWT の確認（EdDSA、`iss` / `aud`、期限、JWKS のキャッシュ）と、`sub` での `users` のひもづけ |
 | `app.services.sources` | ソースの一覧と取得（持ち主の分だけ。他人の分は無いときと同じ扱い） |
-| `app.services.vocabulary` | 単語帳の保存（単語の整形、出典の確認、二重保存の判定）・一覧・削除。commit はせず、入口の `app.api.vocabulary` が確定する |
+| `app.services.vocabulary` | 単語帳の保存（単語の整形、出典の確認、二重保存の判定）・一覧・削除と、復習の答えの記録（`record_review`）。commit はせず、入口の `app.api.vocabulary` が確定する |
 | `app.services.katakana` | CMUdict の読み込みと ARPAbet からカタカナへの変換（FR-010 実装時） |
 | `app.services.grammar` | 文法解説の生成（Groq 等）とキャッシュ参照（FR-011 実装時） |
 | `app.services.ai_usage` | 日次の使用回数の取得・加算と上限判定（FR-012 実装時） |
@@ -713,9 +737,11 @@ Response:
 | `components/AuthForm` | メールアドレスとパスワードで、ログイン・登録する。登録の名前はメールアドレスの `@` より前を使う。Neon Auth は登録と同時にログインさせるが、登録のあとはいったんログアウトし、ログイン画面に「登録しました」と出してログインしてもらう（オーナーの判断、2026-11-23） |
 | `lib/auth/server`、`lib/auth/client` | Neon Auth のサーバー側とブラウザ側の設定。`getAccessToken` が API に渡す JWT を返す |
 | `app/vocabulary/page` | 単語帳画面。`VocabularyList` を置く |
-| `components/AppHeader` | 全画面共通のヘッダー。アプリ名、トップと単語帳へのリンク、保存済みの単語数、ログイン中のメールアドレスとログアウト。ログインしていない間はアプリ名だけ |
+| `components/AppHeader` | 全画面共通のヘッダー。アプリ名、トップ・単語帳・復習へのリンク、保存済みの単語数、ログイン中のメールアドレスとログアウト。ログインしていない間はアプリ名だけ |
 | `components/VocabularyProvider` | 単語帳の一覧を画面をまたいで 1 か所で持ち、保存・削除のあとに取り直す。ヘッダーの件数、学習画面の「保存済み」、単語帳画面が同じ一覧を見る |
 | `components/VocabularyList` | 単語帳の一覧、出典の学習画面を開く、削除 |
+| `app/review/page`、`components/ReviewView` | 復習画面。カードをめくり、「覚えた / まだ」を記録して次へ進む（FR-006） |
+| `lib/review` | 復習で出すカードの並べ方（`buildDeck`）と、セリフの中の単語を目立たせるための分け方（`splitSentence`） |
 | `components/YoutubePlayer` | YouTube IFrame Player のラップ。再生位置の通知とシーク |
 | `components/CueList` | 字幕一覧、現在行のハイライトと追従、行クリック。単語を 1 語ずつ分けて表示する |
 | `components/WordPopup` | 意味・品詞・発音・（FR-010 実装後は）カタカナ読みの表示と、単語帳への保存 |
@@ -815,7 +841,36 @@ Response:
 - 「開く」は出典の学習画面へ遷移し、可能なら該当行がわかる状態にする（`/study/{source_id}?cue={cue_id}`）。出典の字幕が削除されて `source_id` が NULL のときは、「開く」の代わりに「出典の字幕は削除されています」と出す
 - 件数が 0 のときは、空である旨とトップへの導線を表示する
 - 実装では、狭い画面でも読めるよう、表ではなく 1 語ずつのカードにする。単語、発音、保存日時、意味（品詞ごとに改行）、出てきたセリフ、「開く」「削除」を出す
+- 復習で「覚えた」にした単語（`review_status` が `known`）は、単語の横に「覚えた」の印を出す。「まだ」と未回答には付けない（issue #45 でオーナーが決めた）
 - 「削除」は確認のダイアログを出してから `DELETE /api/vocabulary/{id}` を呼ぶ。消した単語は戻せないため
+
+#### 復習画面（`/review`、FR-006、issue #45）
+
+```
+┌─────────────────────────────────────────────┐
+│ Header          トップ 単語帳 復習            │
+├─────────────────────────────────────────────┤
+│ 復習                                   2 / 5 │
+│ ┌─────────────────────────────────────────┐ │
+│ │               failed                    │ │
+│ │       We [failed] too many times.       │ │
+│ │ ─────────────────────────（めくったあと）│ │
+│ │ /feɪld/                                  │ │
+│ │ fail の過去形・過去分詞                   │ │
+│ │ 失敗した,しくじる;落第した               │ │
+│ └─────────────────────────────────────────┘ │
+│            [まだ]      [覚えた]               │
+└─────────────────────────────────────────────┘
+```
+
+- 単語帳の単語を 1 枚ずつカードで出す。表は単語と出てきたセリフ（その単語を目立たせる）、「めくる」かカードを押すと、裏の発音と意味（単語帳に保存した `definition`）を出す
+- 裏を見たら「覚えた」「まだ」を押す。押すたびに `POST /api/vocabulary/{id}/review` で記録して次のカードへ進み、単語帳の一覧も取り直す（途中で単語帳の画面に移っても「覚えた」の印がそろう）。途中で閉じても、答えた分は残る
+- 出す順: `review_status` が `known` でない単語（「まだ」と、まだ答えていない単語）をシャッフルする。全部 `known` なら全部をシャッフルし、そのことを一言出す。並べるのは開いたときに 1 回だけ（答えるたびに並べ直さない）
+- 最後まで答えたら「◯ 枚中 ◯ 枚を覚えた」と「もう一度」「単語帳を見る」を出す。「もう一度」は単語帳を取り直してから並べ直す（今答えた「まだ」の単語だけが出る）
+- 単語帳が空なら「単語帳に単語を保存すると、ここで復習できます。」とトップへの導線を出す
+- キーボード: スペース・Enter でめくる、← で「まだ」、→ で「覚えた」。リンクや入力欄にフォーカスがあるときは受け付けない
+- めくった直後 0.4 秒は答えを受け付けず、その間は「まだ」「覚えた」を押せない見た目にする。「めくる」と「まだ」「覚えた」は別のボタンとして作る。「めくる」のダブルクリックやスペースの 2 度押しで、裏を読む前に答えが記録されないようにするため
+- 間隔をあけて出し直す仕組み（間隔反復）は入れない（オーナーと決めた）
 
 ### 5.2 画面と機能の対応
 
@@ -824,6 +879,7 @@ Response:
 | トップ | `/` | FR-001, FR-002 |
 | 学習画面 | `/study/[sourceId]` | FR-003, FR-004, FR-005（保存）。MVP 後は FR-010, FR-011, FR-012 |
 | 単語帳 | `/vocabulary` | FR-005（一覧・削除・出典へ戻る）。MVP 後は FR-010（カタカナ） |
+| 復習 | `/review` | FR-006（カードで復習し、「覚えた / まだ」を記録する） |
 
 上表は目標の対応である。`/` の FR-001 と FR-002（URL 入力とファイル選択）、学習画面の FR-003（動画と字幕の同期）と FR-004（単語の意味）、FR-005（学習画面からの保存と単語帳画面）は実装済みである。ここまでで MVP（FR-001〜FR-005）がそろう。
 
@@ -1088,7 +1144,9 @@ PBL-individual/
 │       │   ├── study/
 │       │   │   └── [sourceId]/
 │       │   │       └── page.tsx
-│       │   └── vocabulary/
+│       │   ├── vocabulary/
+│       │   │   └── page.tsx
+│       │   └── review/
 │       │       └── page.tsx
 │       ├── proxy.ts
 │       ├── components/
@@ -1096,6 +1154,7 @@ PBL-individual/
 │       │   ├── AuthForm.tsx
 │       │   ├── VocabularyProvider.tsx
 │       │   ├── VocabularyList.tsx
+│       │   ├── ReviewView.tsx
 │       │   ├── SourceImportPanel.tsx
 │       │   ├── YoutubeImportForm.tsx
 │       │   ├── SubtitleFileImportForm.tsx
@@ -1108,7 +1167,8 @@ PBL-individual/
 │           ├── api.ts
 │           ├── cues.ts
 │           ├── dictionary.ts
-│           └── importMessages.ts
+│           ├── importMessages.ts
+│           └── review.ts
 └── backend/
     ├── Dockerfile
     ├── docker-entrypoint.sh
@@ -1122,7 +1182,8 @@ PBL-individual/
     │       ├── 0001_sources_create_sources_table.py
     │       ├── 0002_subtitle_cues_create_subtitle_cues_table.py
     │       ├── 0003_vocabulary_items_create_vocabulary_items_table.py
-    │       └── 0004_users_add_users_and_owner_columns.py
+    │       ├── 0004_users_add_users_and_owner_columns.py
+    │       └── 0005_vocabulary_review_add_review_columns.py
     ├── app/
     │   ├── __init__.py
     │   ├── main.py
@@ -1411,3 +1472,4 @@ PR では、GitHub Actions（`.github/workflows/ci.yml`）が同じ `pytest` を
 | 0.16 | 2026-11-23 | Griff | ログイン（FR-009、issue #37）を追加。`users` テーブルと `sources` / `vocabulary_items` の `user_id`、一意制約の作り直し（2 章、マイグレーション 0004）、API ごとのログインの要否と 401・404 の使い分け（3 章）、認証（6.1）を本文にした。CORS（6.3）、環境変数（6.4 / 11 章）、`UNAUTHORIZED`（7.2）、TBD-002（15 章）、モジュール（4.1 / 4.2）、テストでの JWT（16.4）、ディレクトリ構成を更新。stg を公開していることに合わせ、公開環境（1 章）・秘密情報・TBD-005 の記述を直した |
 | 0.17 | 2026-11-23 | Griff | CI（issue #41）を追加。テストの実行方法（16.1）、ディレクトリ構成、ログイン画面・登録画面を `force-dynamic` にしたこと（4.2）を追記 |
 | 0.18 | 2026-11-23 | Griff | 変化形の単語を元の形で英和辞書から引く（issue #43）。単語の意味取得API（3.5）に `base_form` と `inflection`、引き直しの規則、「〜した」への言い換えを追記。単語ポップアップと単語帳の保存（5.1）、モジュール（4.1）、テストでの差し替え（16.4）を更新 |
+| 0.19 | 2026-11-23 | Griff | 復習カード（FR-006、issue #45）を追加。`vocabulary_items` に `review_status` と `last_reviewed_at`（2 章、マイグレーション 0005）、復習の答えを記録する API（3.6）、復習画面（5.1 / 5.2）、モジュール（4.1 / 4.2）、ディレクトリ構成を更新 |

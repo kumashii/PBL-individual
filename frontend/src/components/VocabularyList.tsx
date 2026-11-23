@@ -61,6 +61,9 @@ export function VocabularyList() {
           <li key={item.id} className="vocabulary-item">
             <div className="vocabulary-head">
               <span className="vocabulary-word">{item.word}</span>
+              {/* 復習で「覚えた」にした単語だけに印を付ける（issue #45 でオーナーが決めた）。
+                  「まだ」や未回答には付けない。印が多いと、どれを覚えたかが目に入りにくくなるため。 */}
+              {item.review_status === "known" ? <span className="badge-known">覚えた</span> : null}
               {item.pronunciation ? <span className="muted">{item.pronunciation}</span> : null}
               <time className="muted vocabulary-date" dateTime={item.created_at}>
                 {dateFormat.format(new Date(item.created_at))}

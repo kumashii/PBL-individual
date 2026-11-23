@@ -115,6 +115,10 @@ class VocabularyItem(Base):
         Index("ix_vocabulary_items_created_at", "created_at"),
         Index("ix_vocabulary_items_user_id_created_at", "user_id", "created_at"),
         Index("ix_vocabulary_items_word", "word"),
+        CheckConstraint(
+            "review_status IN ('unknown', 'learning', 'known')",
+            name="ck_vocabulary_items_review_status",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -150,6 +154,9 @@ class VocabularyItem(Base):
         DateTime(timezone=True),
         server_default=text("now()"),
     )
+    # 復習カードの結果（issue #45）。unknown: まだ一度も答えていない / learning: 「まだ」/ known: 「覚えた」。
+    review_status: Mapped[str] = mapped_column(String(16), server_default=text("'unknown'"))
+    last_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class User(Base):

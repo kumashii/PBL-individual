@@ -13,6 +13,7 @@ from app.schemas import (
     VocabularyItemCreate,
     VocabularyItemRead,
     VocabularyList,
+    VocabularyReviewCreate,
 )
 from app.services import vocabulary
 
@@ -59,6 +60,22 @@ def list_vocabulary(
 ) -> VocabularyList:
     items = vocabulary.list_items(session, user.id)
     return VocabularyList(items=[VocabularyItemRead.model_validate(item) for item in items])
+
+
+@router.post("/vocabulary/{item_id}/review", response_model=VocabularyItemRead)
+def review_vocabulary_item(
+    item_id: uuid.UUID,
+    payload: VocabularyReviewCreate,
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> VocabularyItem:
+    item = vocabulary.record_review(session, user.id, item_id, payload.result)
+    if item is None:
+        raise ApiError(404, "NOT_FOUND", "指定された単語が見つかりません。")
+    session.commit()
+    session.refresh(item)
+    logger.info("vocabulary reviewed: id=%s result=%s", item.id, item.review_status)
+    return item
 
 
 @router.delete("/vocabulary/{item_id}", response_model=VocabularyDeleted)
