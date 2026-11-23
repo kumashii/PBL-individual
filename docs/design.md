@@ -12,7 +12,7 @@ flowchart TB
     F["Frontend コンテナ<br/>Next.js :3000"]
     Y["YouTube（外部）<br/>公式埋め込みプレイヤー"]
     BE["Backend コンテナ<br/>FastAPI :8000<br/>字幕取得・解析 / 単語帳 / 文法解説 API"]
-    X["外部資源（候補）<br/>字幕取得ライブラリ / 英英辞書 API / 英和辞書データ（同梱）<br/>Groq（字幕のカタカナの読み。将来は文法解説）"]
+    X["外部資源（候補）<br/>字幕取得ライブラリ / 英英辞書 API / 英和辞書データ（同梱）<br/>Groq（字幕のカタカナの読みと日本語訳。将来は文法解説）"]
     DB[("Postgres コンテナ<br/>PostgreSQL :5432")]
     B -->|HTTP| F
     B -->|埋め込み再生| Y
@@ -21,7 +21,7 @@ flowchart TB
     BE -->|SQL| DB
 ```
 
-フロントエンドは画面表示とプレイヤー制御を担当し、字幕取得・ファイル解析・辞書参照・単語帳の永続化はバックエンドが担当する。字幕のカタカナの読み（Groq、保存して使い回す。FR-010 / FR-012、issue #49）と、将来の文法解説（FR-011）もバックエンドが担当する。
+フロントエンドは画面表示とプレイヤー制御を担当し、字幕取得・ファイル解析・辞書参照・単語帳の永続化はバックエンドが担当する。字幕のカタカナの読み（Groq、保存して使い回す。FR-010 / FR-012、issue #49）と日本語訳（同じく Groq。FR-007、issue #52）、将来の文法解説（FR-011）もバックエンドが担当する。
 
 ### 1.2 稼働環境と構成
 
@@ -113,7 +113,7 @@ erDiagram
 
 辞書APIの応答を短期間キャッシュする場合は、将来 `word_cache` テーブルを追加してよい。MVP では必須としない。
 
-`cue_katakana` と `ai_usage_daily` はマイグレーション 0006（issue #49）で作った。`grammar_explanation_cache` は FR-011 の実装時に追加する。カタカナの読みは当初 CMUdict から単語ごとに作る予定だったが、ネイティブの話し方に近い読みにするため、AI（Groq）で字幕の行ごとに作って保存する形に変えた（オーナーの判断、2026-11-23）。
+`cue_katakana` と `ai_usage_daily` はマイグレーション 0006（issue #49）、`cue_translations` は 0007（issue #52）で作った（どちらも字幕の行に付く表なので、ER図には載せていない）。`grammar_explanation_cache` は FR-011 の実装時に追加する。カタカナの読みは当初 CMUdict から単語ごとに作る予定だったが、ネイティブの話し方に近い読みにするため、AI（Groq）で字幕の行ごとに作って保存する形に変えた（オーナーの判断、2026-11-23）。
 
 ### 2.2 テーブル定義
 
@@ -266,6 +266,24 @@ erDiagram
 
 読みは字幕の行に付くので、利用者ごとには分けない（字幕の行はソースを通して持ち主が決まる）。
 
+#### cue_translations テーブル（FR-007、issue #52）
+
+字幕の 1 行の日本語訳。AI で一度作ったら保存し、次からは AI を呼ばない。カタカナ（`cue_katakana`）とは別に頼むので、表も分ける。
+
+| カラム名 | 型 | NULL | デフォルト | 説明 |
+|---------|------|------|-----------|------|
+| cue_id | UUID | NO | - | 主キー。字幕の行（`subtitle_cues.id`） |
+| status | VARCHAR(16) | NO | - | `ok`（訳がある）/ `failed`（AI の答えにこの行の訳が無い、または日本語でなかった。同じ行を何度も頼まないよう残す） |
+| text | TEXT | NO | `''` | 訳（300 文字まで。`failed` のときは空） |
+| model | VARCHAR(100) | NO | - | 作った AI のモデル名 |
+| created_at | TIMESTAMPTZ | NO | now() | 作った日時 |
+
+**制約**:
+
+- PRIMARY KEY (`cue_id`)
+- FOREIGN KEY (`cue_id`) REFERENCES `subtitle_cues(id)` ON DELETE CASCADE（`fk_cue_translations_cue_id_subtitle_cues`）
+- CHECK (`status` IN ('ok', 'failed'))（`ck_cue_translations_status`）
+
 #### ai_usage_daily テーブル（FR-012、issue #49）
 
 | カラム名 | 型 | NULL | デフォルト | 説明 |
@@ -309,6 +327,7 @@ erDiagram
 | `GET /api/dictionary` | 必要（ログインなしだと外部辞書へのただ乗りの窓口になるため） |
 | `GET` / `POST /api/vocabulary`、`DELETE /api/vocabulary/{item_id}`、`POST /api/vocabulary/{item_id}/review` | 必要。本人の分だけ |
 | `GET` / `POST /api/sources/{source_id}/katakana` | 必要。本人のソースだけ |
+| `GET` / `POST /api/sources/{source_id}/translations` | 必要。本人のソースだけ |
 | `GET /api/ai/usage` | 必要（回数はアプリ全体で 1 つ） |
 
 エラー時の形式は「7. エラーハンドリング」に従う。
@@ -678,7 +697,33 @@ Response:
 
 - `remaining` は `max(limit - used, 0)` とする
 - 回数は AI を呼んだ回数（保存済みの読みを返したときは数えない）。日の区切りは日本時間
-- フロントエンドは、学習画面でカタカナをオンにしたとき、注意書きと一緒に「今日の AI 使用: ◯ / ◯ 回」を出す（issue #49）
+- フロントエンドは、学習画面でカタカナか日本語訳をオンにしたとき、注意書きと一緒に「今日の AI 使用: ◯ / ◯ 回」を出す（issue #49、#52）。回数はカタカナと日本語訳で共通
+
+### 3.9.1 字幕の日本語訳API（FR-007、issue #52）
+
+```
+GET /api/sources/{source_id}/translations
+- 保存してある訳を返す。AI は呼ばない
+
+POST /api/sources/{source_id}/translations
+- 指定した字幕の行（20 行まで）の訳を返す。まだ無い行だけを、1 回で AI（Groq）に頼んで作り、保存する
+
+Request:
+{ "cue_ids": ["7c9e6679-7425-40de-944b-e07fc1f90ae7", "..."] }
+
+Response（GET / POST とも）:
+{
+  "items": [
+    { "cue_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7", "status": "ok", "text": "何度も失敗した。" }
+  ]
+}
+```
+
+- ログイン必須、`cue_ids` の決まり、エラー（`NOT_FOUND`、`INVALID_REQUEST`、`AI_QUOTA_EXCEEDED`、`AI_RATE_LIMITED`、`EXTERNAL_API_ERROR`）、失敗したときに訳も回数も残さないことは、カタカナ（3.7）と同じ。1 日の回数はカタカナと共通に数える
+- カタカナとは別に頼む（オーナーの判断）。まとめると、使わない方の分までトークンを使い、答えの形が崩れたときに両方作れなくなるため
+- AI への指示: 番号つきの行を 1 行ずつ、自然な話し言葉の日本語に訳すよう頼む。頼む行の前後 2 行を「文脈」として添える（訳はさせない）。行は文の途中で切れることがあるので、次の行の分は次の行に残し、ほかの行の意味をくり返さないよう頼む。`response_format` などの設定はカタカナと同じ
+- 答えに行の訳が無い・日本語（ひらがな・カタカナ・漢字）が 1 文字も無いときは、その行を `failed` にする。空白と改行は 1 つの空白にまとめ、300 文字で切る
+- 2026-11-23 の実測: 20 行（前後の文脈つき）で約 1,700〜1,800 トークン、3 秒。最初の指示では、2 行にまたがる文で前の行に次の行の分まで訳を入れたので、「次の行の分は次の行に残す」を足した
 
 ### 3.10 仮のソース作成・一覧（疎通確認）
 
@@ -751,6 +796,7 @@ Response:
 | `app.api.dictionary` | 単語の意味取得エンドポイント |
 | `app.api.vocabulary` | 単語帳の作成・一覧・削除と、復習の答えの記録のエンドポイント |
 | `app.api.katakana` | 字幕のカタカナの読みと、AI の使用回数のエンドポイント（issue #49） |
+| `app.api.translation` | 字幕の日本語訳のエンドポイント（issue #52） |
 | `app.api.explanations` | 文法解説エンドポイント（FR-011 実装時） |
 | `app.api.ai_usage` | AI 使用状況エンドポイント（FR-012 実装時） |
 | `app.services.youtube_transcript` | URL / 動画IDの正規化と字幕取得（`youtube-transcript-api` 等の差し替え点） |
@@ -763,6 +809,7 @@ Response:
 | `app.services.sources` | ソースの一覧と取得（持ち主の分だけ。他人の分は無いときと同じ扱い） |
 | `app.services.vocabulary` | 単語帳の保存（単語の整形、出典の確認、二重保存の判定）・一覧・削除と、復習の答えの記録（`record_review`）。commit はせず、入口の `app.api.vocabulary` が確定する |
 | `app.services.katakana` | 字幕の行のカタカナの読みを AI に頼んで保存する。AI への指示、答えと本文の突き合わせ、読みの整え方（issue #49） |
+| `app.services.translation` | 字幕の行の日本語訳を AI に頼んで保存する。AI への指示（前後の文脈つき）、訳の整え方（issue #52） |
 | `app.services.groq_client` | Groq の chat completions を requests で呼ぶ。キーが無い・つながらない・1 分の上限を、それぞれの例外にする |
 | `app.services.ai_usage` | AI を呼んだ回数を 1 日ごとに数え、上限で止める（FR-012） |
 | `app.services.grammar` | 文法解説の生成（Groq 等）とキャッシュ参照（FR-011 実装時） |
@@ -806,6 +853,8 @@ Response:
 | `lib/importMessages` | 取り込みのエラーを画面に出す日本語にする。送る前のファイルの確認（形式と 2MB） |
 | `lib/cues` | 再生位置から今の行を探す、時刻の表示、本文を単語とそれ以外に分ける |
 | `lib/dictionary` | 品詞の日本語、単語帳に残す意味の文字列を作る、押した語を保存の形にする |
+| `lib/aiLines` | 字幕の行ごとに AI で作るもの（カタカナ、日本語訳）を画面から頼む仕組み。オン・オフの記憶（`useStoredSwitch`）と、保存済みを読んで残りを今の行から 20 行ずつ頼む流れ（`useAiLines`） |
+| `lib/katakana` | 字幕の本文を、読みの付く部分と付かない部分に切り分ける |
 
 ---
 
@@ -899,6 +948,9 @@ Response:
 - 作っている途中の行は「読みを作っています…」、作れなかった行（`failed`）は「この行の読みは作れませんでした」と小さく出す
 - オンのときは「AI が作った、ネイティブの話し方に近い読みの目安です。ときどき誤りが混ざります。」と、今日の AI の使用回数を出す
 - 1 分の上限（`AI_RATE_LIMITED`）なら 15 秒待って頼み直す。今日の上限・つながらないときは、理由を赤い帯で出して止める。字幕・意味・単語帳はそのまま使える
+- 「カタカナ」の隣に「日本語訳」のスイッチを置く（issue #52）。最初はオフで、オン・オフは `localStorage` の `translation-on` に覚えさせる。頼み方（保存済みを読み、残りを今の行から 20 行ずつ）、待ち方、止め方はカタカナと同じ
+- 訳は英文の下に、少し小さい灰色の字で出す。カタカナと両方オンのときは、上にカタカナ、真ん中に英文、下に訳になる。作っている途中の行は「訳を作っています…」、作れなかった行は「この行の訳は作れませんでした」
+- 注意書きは、オンにしているものに合わせて文を変える（両方なら「読みと訳は AI が作った目安です。ときどき誤りが混ざります。」）
 
 #### 単語帳画面（`/vocabulary`）
 
@@ -953,7 +1005,7 @@ Response:
 | 画面 | パス | 利用する機能 |
 |------|------|----------------|
 | トップ | `/` | FR-001, FR-002 |
-| 学習画面 | `/study/[sourceId]` | FR-003, FR-004, FR-005（保存）、FR-010（字幕のカタカナ）、FR-012（AI の使用回数）。MVP 後は FR-011 |
+| 学習画面 | `/study/[sourceId]` | FR-003, FR-004, FR-005（保存）、FR-007（字幕の日本語訳）、FR-010（字幕のカタカナ）、FR-012（AI の使用回数）。MVP 後は FR-011 |
 | 単語帳 | `/vocabulary` | FR-005（一覧・削除・出典へ戻る） |
 | 復習 | `/review` | FR-006（カードで復習し、「覚えた / まだ」を記録する） |
 
@@ -1022,6 +1074,7 @@ Response:
 ### 6.3.1 外部に送るデータ（issue #49）
 
 - カタカナの読みを作るため、字幕の英文を Groq に送る。オーナーが了承した（2026-11-23）
+- 日本語訳（issue #52）も同じく、字幕の英文（頼む行と、その前後 2 行）を Groq に送る
 - 送るのは字幕の本文だけで、利用者のメールアドレスや ID は送らない
 - Groq の API キーは環境変数にだけ置き、ログや会話に出さない
 
@@ -1107,6 +1160,7 @@ Response:
 - YouTube 字幕取得: 外部ライブラリの応答に依存する。バックエンドはタイムアウトを設ける（YouTube への 1 回の通信ごとに 30 秒。タイトルを取る oEmbed は 5 秒）
 - 辞書API: 外部APIの応答に依存する。バックエンドはタイムアウトを設ける（目安: 5秒）
 - カタカナの読み: AI に 20 行ずつ頼むので 1 回 3〜5 秒かかる（2026-11-23 の実測）。保存済みの行はすぐ出る。Groq の 1 分の上限（8,000 トークン）のため、長い動画は全部そろうまで 1〜2 分かかる
+- 日本語訳: カタカナと同じく、20 行ずつ 1 回 3 秒ほど（2026-11-23 の実測）。カタカナと両方オンにすると、1 分の上限を 2 つで分け合うので、長い動画はそろうまでもう少しかかる
 - 文法解説（キャッシュヒット）: 1秒以内
 - 文法解説（新規生成）: 外部 AI API の応答に依存する。バックエンドはタイムアウトを設ける（目安: 30秒）
 
@@ -1137,7 +1191,7 @@ Response:
 | 字幕解析 | 自前パーサ（`app.services.subtitle_parser`） | `.srt` / `.vtt`。アップロードの受け取りに python-multipart 0.0.34 |
 | 辞書参照 | Free Dictionary API | 無料、登録不要。バックエンドから requests で呼び出す（タイムアウト 5 秒）。`app.services.dictionary` に閉じる。発音記号と英語の語釈に使う |
 | 英和辞書 | EJDict（コミット `2dd9e71`） | パブリックドメイン（CC0）。`backend/app/data/ejdict.tsv.gz` に同梱し、ネットワークを使わない。取得元と作り直し方は `backend/app/data/README.md`。`app.services.ejdict` に閉じる |
-| カタカナの読み | Groq（`openai/gpt-oss-120b`） | 無料枠（カード不要。1 日 1,000 回・20 万トークン、1 分 30 回・8,000 トークン。2026-11-23 時点）。字幕の英文を Groq に送ることはオーナーが了承した。FR-010 / FR-012、issue #49 |
+| カタカナの読み、日本語訳 | Groq（`openai/gpt-oss-120b`） | 無料枠（カード不要。1 日 1,000 回・20 万トークン、1 分 30 回・8,000 トークン。2026-11-23 時点）。字幕の英文を Groq に送ることはオーナーが了承した。FR-010 / FR-012、issue #49。日本語訳（FR-007、issue #52）も同じモデルで、1 日の回数を共通に数える |
 | 文法解説 | Groq API（第一候補） | 無料枠。モデル例: `gpt-oss-120b`。日次上限の目安は 1,000 リクエスト。FR-011 実装時 |
 
 ### 10.2 フロントエンド
@@ -1247,6 +1301,7 @@ PBL-individual/
 │       │   ├── CueList.tsx
 │       │   └── WordPopup.tsx
 │       └── lib/
+│           ├── aiLines.ts
 │           ├── api.ts
 │           ├── cues.ts
 │           ├── dictionary.ts
@@ -1268,7 +1323,8 @@ PBL-individual/
     │       ├── 0003_vocabulary_items_create_vocabulary_items_table.py
     │       ├── 0004_users_add_users_and_owner_columns.py
     │       ├── 0005_vocabulary_review_add_review_columns.py
-    │       └── 0006_katakana_add_cue_katakana_and_ai_usage.py
+    │       ├── 0006_katakana_add_cue_katakana_and_ai_usage.py
+    │       └── 0007_translation_add_cue_translations.py
     ├── app/
     │   ├── __init__.py
     │   ├── main.py
@@ -1287,6 +1343,7 @@ PBL-individual/
     │   │   ├── dictionary.py
     │   │   ├── vocabulary.py
     │   │   ├── katakana.py          # 字幕のカタカナと AI の使用回数（issue #49）
+    │   │   ├── translation.py       # 字幕の日本語訳（issue #52）
     │   │   └── explanations.py      # 文法解説（FR-011 実装時）
     │   └── services/
     │       ├── auth.py
@@ -1299,6 +1356,7 @@ PBL-individual/
     │       ├── inflection.py
     │       ├── vocabulary.py
     │       ├── katakana.py
+    │       ├── translation.py
     │       ├── groq_client.py
     │       ├── ai_usage.py
     │       └── grammar.py           # 文法解説（FR-011 実装時）
@@ -1315,6 +1373,7 @@ PBL-individual/
         ├── test_ejdict.py
         ├── test_inflection.py
         ├── test_katakana.py
+        ├── test_translation.py
         ├── test_subtitle_parser.py
         ├── test_sentence_cues.py
         ├── test_vocabulary.py
@@ -1487,7 +1546,7 @@ YouTube 字幕の取得（14.1）とファイル読み込み（14.2）は、こ�
 |----|----------------|
 | TBD-001（提出期限） | 確定済み。レポート提出は 2026-12-03、発表はその翌週（2026-12-07 の週）。本設計の実装範囲は当面 MVP（FR-001〜FR-005）に留める。FR-010 はストレッチ、FR-011 / FR-012 のテーブル・API は本設計に含めるが、実装は MVP 後とする |
 | TBD-002（ログイン） | 確定（2026-11-22。必要、Neon Auth で実装する）。`users` テーブルと `user_id`、JWT の確認（6.1）を追加した（issue #37） |
-| TBD-003（和訳を MVP に含めるか） | 和訳API・和訳用カラムは設けない。必要になったら追記する |
+| TBD-003（和訳を MVP に含めるか） | 確定（2026-11-23）。MVP 後に入れた。`cue_translations`（2 章）と 3.9.1 の API を追加した（issue #52） |
 | TBD-004（ファイル読み込み方式でよいか） | 本設計では FR-002 を含む。不採用となった場合はアップロードAPIと `source_type=file` を外す |
 | TBD-005（公開するか） | 一部確定（2026-11-23）。開発の正はローカルの Docker Compose。stg は Vercel と Render で公開し、ログイン必須。本番として広く公開する場合の構成は追記する |
 
@@ -1561,3 +1620,4 @@ PR では、GitHub Actions（`.github/workflows/ci.yml`）が同じ `pytest` を
 | 0.19 | 2026-11-23 | Griff | 復習カード（FR-006、issue #45）を追加。`vocabulary_items` に `review_status` と `last_reviewed_at`（2 章、マイグレーション 0005）、復習の答えを記録する API（3.6）、復習画面（5.1 / 5.2）、モジュール（4.1 / 4.2）、ディレクトリ構成を更新 |
 | 0.20 | 2026-11-23 | Griff | 画面の骨組みを左のメニューに作り直した（issue #48、案B）。5.1 に「全画面の骨組み」を追記し、トップ・単語帳・復習・学習画面の並べ方の変更を反映。見た目（5.5）、モジュール（4.2、`AppHeader` → `AppShell`）、ディレクトリ構成を更新 |
 | 0.21 | 2026-11-23 | Griff | 字幕のカタカナの読み（FR-010）と AI の使用回数（FR-012）を追加（issue #49）。CMUdict 案から、Groq で字幕の行ごとに作って保存する形に変更。`cue_katakana` と `ai_usage_daily`（2 章、マイグレーション 0006）、3.7 を書き直し、3.9、エラーコード（`AI_RATE_LIMITED`）、外部に送るデータ（6.3.1）、学習画面（5.1）、モジュール、技術スタック、環境変数、性能、ディレクトリ構成を更新 |
+| 0.22 | 2026-11-23 | Griff | 字幕の日本語訳（FR-007）を追加（issue #52）。`cue_translations`（2 章、マイグレーション 0007）、3.9.1、学習画面（5.1）、画面と機能の対応（5.2）、外部に送るデータ（6.3.1）、モジュール、性能、ディレクトリ構成、未確定事項（TBD-003）を更新 |
