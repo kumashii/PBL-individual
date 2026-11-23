@@ -12,7 +12,7 @@ flowchart TB
     F["Frontend コンテナ<br/>Next.js :3000"]
     Y["YouTube（外部）<br/>公式埋め込みプレイヤー"]
     BE["Backend コンテナ<br/>FastAPI :8000<br/>字幕取得・解析 / 単語帳 / 文法解説 API"]
-    X["外部資源（候補）<br/>字幕取得ライブラリ / 英英辞書 API / 英和辞書データ（同梱）<br/>CMUdict（カタカナ） / Groq（文法解説）"]
+    X["外部資源（候補）<br/>字幕取得ライブラリ / 英英辞書 API / 英和辞書データ（同梱）<br/>Groq（字幕のカタカナの読み。将来は文法解説）"]
     DB[("Postgres コンテナ<br/>PostgreSQL :5432")]
     B -->|HTTP| F
     B -->|埋め込み再生| Y
@@ -21,7 +21,7 @@ flowchart TB
     BE -->|SQL| DB
 ```
 
-フロントエンドは画面表示とプレイヤー制御を担当し、字幕取得・ファイル解析・辞書参照・単語帳の永続化はバックエンドが担当する。カタカナ読み（CMUdict）と文法解説（Groq、キャッシュ付き）もバックエンドが担当する（FR-010〜FR-012。MVP 後）。
+フロントエンドは画面表示とプレイヤー制御を担当し、字幕取得・ファイル解析・辞書参照・単語帳の永続化はバックエンドが担当する。字幕のカタカナの読み（Groq、保存して使い回す。FR-010 / FR-012、issue #49）と、将来の文法解説（FR-011）もバックエンドが担当する。
 
 ### 1.2 稼働環境と構成
 
@@ -113,7 +113,7 @@ erDiagram
 
 辞書APIの応答を短期間キャッシュする場合は、将来 `word_cache` テーブルを追加してよい。MVP では必須としない。
 
-`grammar_explanation_cache` と `ai_usage_daily` は FR-011 / FR-012 の実装時に追加する。カタカナ読み（FR-010）は CMUdict から都度生成し、専用テーブルは置かない。単語帳へ残す場合は、`vocabulary_items` に `katakana` カラムを追加してよい。
+`cue_katakana` と `ai_usage_daily` はマイグレーション 0006（issue #49）で作った。`grammar_explanation_cache` は FR-011 の実装時に追加する。カタカナの読みは当初 CMUdict から単語ごとに作る予定だったが、ネイティブの話し方に近い読みにするため、AI（Groq）で字幕の行ごとに作って保存する形に変えた（オーナーの判断、2026-11-23）。
 
 ### 2.2 テーブル定義
 
@@ -246,10 +246,43 @@ erDiagram
 
 セリフの正規化は、前後空白の除去と連続空白の圧縮を基本とする。同一内容とみなしたセリフは、同じハッシュになり、無料枠を再消費しない。
 
-#### ai_usage_daily テーブル（FR-012 実装時）
+#### cue_katakana テーブル（FR-010、issue #49）
+
+字幕の 1 行のカタカナの読み。AI で一度作ったら保存し、次からは AI を呼ばない。
 
 | カラム名 | 型 | NULL | デフォルト | 説明 |
 |---------|------|------|-----------|------|
+| cue_id | UUID | NO | - | 主キー。字幕の行（`subtitle_cues.id`） |
+| status | VARCHAR(16) | NO | - | `ok`（読みがある）/ `failed`（AI の答えが字幕と合わず、読みを作れなかった。同じ行を何度も頼まないよう残す） |
+| chunks | JSONB | NO | `'[]'` | 読みのまとまり。`[{"start": 0, "end": 9, "kana": "ウィ フェイウド"}]`。`start` / `end` は字幕の本文の中の文字の位置 |
+| model | VARCHAR(100) | NO | - | 作った AI のモデル名 |
+| created_at | TIMESTAMPTZ | NO | now() | 作った日時 |
+
+**制約**:
+
+- PRIMARY KEY (`cue_id`)
+- FOREIGN KEY (`cue_id`) REFERENCES `subtitle_cues(id)` ON DELETE CASCADE（`fk_cue_katakana_cue_id_subtitle_cues`）
+- CHECK (`status` IN ('ok', 'failed'))（`ck_cue_katakana_status`）
+
+読みは字幕の行に付くので、利用者ごとには分けない（字幕の行はソースを通して持ち主が決まる）。
+
+#### ai_usage_daily テーブル（FR-012、issue #49）
+
+| カラム名 | 型 | NULL | デフォルト | 説明 |
+|---------|------|------|-----------|------|
+| usage_date | DATE | NO | - | 使用日（日本時間） |
+| request_count | INTEGER | NO | 0 | その日に AI を呼んだ回数（保存済みの読みを返したときは含めない） |
+| token_count | INTEGER | NO | 0 | その日に使ったトークン数（Groq の無料枠は 1 日のトークン数にも上限があるため、0006 で足した） |
+| updated_at | TIMESTAMPTZ | NO | now() | 最終更新日時 |
+
+**制約**:
+
+- PRIMARY KEY (`usage_date`)
+- CHECK (`request_count` >= 0)（`ck_ai_usage_daily_request_count`）
+
+日次の上限値は環境変数 `GROQ_DAILY_REQUEST_LIMIT`（既定 800）で持ち、テーブルには持たない。Groq の無料枠は組織（アカウント）ごとなので、利用者ごとには分けず、アプリ全体で 1 日 1 行に数える。
+
+---------|------|------|-----------|------|
 | usage_date | DATE | NO | - | 使用日（アプリが動いているタイムゾーン、Asia/Tokyo） |
 | request_count | INTEGER | NO | 0 | その日に無料枠を消費した回数（キャッシュヒットは含めない） |
 | updated_at | TIMESTAMPTZ | NO | now() | 最終更新日時 |
@@ -274,7 +307,9 @@ erDiagram
 | `GET /api/health` | 不要（Render のヘルスチェック用） |
 | `GET` / `POST /api/sources`、`POST /api/sources/youtube`、`POST /api/sources/files`、`GET /api/sources/{source_id}` | 必要。本人の分だけ |
 | `GET /api/dictionary` | 必要（ログインなしだと外部辞書へのただ乗りの窓口になるため） |
-| `GET` / `POST /api/vocabulary`、`DELETE /api/vocabulary/{item_id}` | 必要。本人の分だけ |
+| `GET` / `POST /api/vocabulary`、`DELETE /api/vocabulary/{item_id}`、`POST /api/vocabulary/{item_id}/review` | 必要。本人の分だけ |
+| `GET` / `POST /api/sources/{source_id}/katakana` | 必要。本人のソースだけ |
+| `GET /api/ai/usage` | 必要（回数はアプリ全体で 1 つ） |
 
 エラー時の形式は「7. エラーハンドリング」に従う。
 
@@ -471,7 +506,7 @@ Response:
 - `meanings` は品詞ごとにまとめ、辞書に出てきた順に並べる。語源ごとに見出しが分かれていても、同じ品詞は 1 つにまとめる。語釈は品詞ごとに最大 3 件
 - 外部API: Free Dictionary API（`https://api.dictionaryapi.dev/api/v2/entries/en/{word}`。無料、登録不要）。エンドポイントやレスポンス差はサービス層で吸収し、上記の内部形式に正規化する
 - 辞書の応答はキャッシュしない（2.1 の `word_cache` は将来の検討）
-- FR-010 実装後は、レスポンスに `katakana`（例: `"ハロー"`）を追加する。CMUdict で変換できない場合は `null` とする
+- カタカナの読みは、単語の意味取得 API には載せない。字幕の行ごとに 3.7 の API で作る（issue #49）
 
 ### 3.6 単語帳API
 
@@ -558,24 +593,41 @@ Response:
 - 一覧は `created_at` の新しい順、同じ時刻なら `id` の降順。件数が少ない単一利用者の MVP のため、ページ分けはしない
 - 復習の答え（`POST /api/vocabulary/{item_id}/review`）の `result` は `known`（覚えた）か `learning`（まだ）だけ。`unknown` や知らない値、知らない項目は `INVALID_REQUEST`（400）。存在しない ID と他人の単語は `NOT_FOUND`（404）。何度答えても最後の答えで上書きし、`last_reviewed_at` を今の時刻にする
 
-### 3.7 カタカナ読みAPI（FR-010 実装時）
-
-単語ポップアップでは 3.5 の辞書APIに `katakana` を載せることを基本とする。カタカナだけが必要な場合は、次でも取得できる。
+### 3.7 字幕のカタカナの読みAPI（FR-010、issue #49）
 
 ```
-GET /api/pronunciation/katakana?word=hello
-- CMUdict を用いて、単語のカタカナ読みを返す
+GET /api/sources/{source_id}/katakana
+- 保存してある読みを返す。AI は呼ばない
 
-Response:
+POST /api/sources/{source_id}/katakana
+- 指定した字幕の行（20 行まで）の読みを返す。まだ無い行だけを、1 回で AI（Groq）に頼んで作り、保存する
+
+Request:
+{ "cue_ids": ["7c9e6679-7425-40de-944b-e07fc1f90ae7", "..."] }
+
+Response（GET / POST とも）:
 {
-  "word": "hello",
-  "katakana": "ハロー"
+  "items": [
+    {
+      "cue_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "status": "ok",
+      "chunks": [
+        { "start": 0, "end": 9, "kana": "ウィ フェイウド" },
+        { "start": 10, "end": 18, "kana": "トゥー マニ" }
+      ]
+    }
+  ]
 }
 ```
 
-- `word` は必須。空や不正な値は `INVALID_REQUEST`
-- 変換できない場合は `WORD_NOT_FOUND`（404）
-- 外部APIは呼び出さない
+- ログイン必須。他人のソースは `NOT_FOUND`（404）
+- `cue_ids` は 1〜20 件。空・21 件以上・知らない項目は `INVALID_REQUEST`（400）。そのソースに無い行が混ざっていても `INVALID_REQUEST`（どの行かは伝えない）
+- まだ無い行があれば、AI を呼ぶ前に今日の回数を数える。上限（`GROQ_DAILY_REQUEST_LIMIT`）に達していれば `AI_QUOTA_EXCEEDED`（429）で、AI は呼ばない
+- Groq の 1 分あたりの上限に当たったら `AI_RATE_LIMITED`（429。message に待つ秒数）。キーが無い・つながらない・JSON でない答えは `EXTERNAL_API_ERROR`（502）。どの失敗でも、読みも回数も残さない（入口が確定しないため）
+- AI への指示: ネイティブの話し方のつながり（つなげる、弱く読む、t が ラ行になる、語尾の L が ウ になる など）の決まりと例を渡し、行を 1〜4 語のまとまりに分け、まとまりの英文は字幕から一字も変えずに写すよう頼む。`response_format` は `json_object`、`reasoning_effort` は `low`（medium では JSON の形を崩すことがあった）、`temperature` は 0.2
+- AI の答えのまとまりは、字幕の本文の中の位置（`start` / `end`）に直して保存する。字幕の `’` と改行は、AI の `'` と空白と同じとみなして探す。大文字・小文字の違いは許す。単語の途中で区切る・本文に無い英文があるときは、その行を `failed` にし、読みは付けない（画面の単語が崩れるため）
+- 読みは、カタカナ・長音・中黒・空白だけを残す（AI がときどき付ける「.」や「(ト)」は外す）
+- 2026-11-23 の実測: 20 行で約 2,100 トークン、3〜4 秒。20 行とも本文に合った。無料枠（1 日 20 万トークン）なら 1 日に約 2,000 行
 
 ### 3.8 文法解説API（FR-011 / FR-012 実装時）
 
@@ -625,7 +677,8 @@ Response:
 ```
 
 - `remaining` は `max(limit - used, 0)` とする
-- フロントエンドは、この値をヘッダー等に表示する
+- 回数は AI を呼んだ回数（保存済みの読みを返したときは数えない）。日の区切りは日本時間
+- フロントエンドは、学習画面でカタカナをオンにしたとき、注意書きと一緒に「今日の AI 使用: ◯ / ◯ 回」を出す（issue #49）
 
 ### 3.10 仮のソース作成・一覧（疎通確認）
 
@@ -697,7 +750,7 @@ Response:
 | `app.api.sources` | ソースのエンドポイント。仮の作成と一覧、YouTube 字幕の取り込み、字幕ファイルの取り込み、ソースの取得 |
 | `app.api.dictionary` | 単語の意味取得エンドポイント |
 | `app.api.vocabulary` | 単語帳の作成・一覧・削除と、復習の答えの記録のエンドポイント |
-| `app.api.pronunciation` | カタカナ読みエンドポイント（FR-010 実装時） |
+| `app.api.katakana` | 字幕のカタカナの読みと、AI の使用回数のエンドポイント（issue #49） |
 | `app.api.explanations` | 文法解説エンドポイント（FR-011 実装時） |
 | `app.api.ai_usage` | AI 使用状況エンドポイント（FR-012 実装時） |
 | `app.services.youtube_transcript` | URL / 動画IDの正規化と字幕取得（`youtube-transcript-api` 等の差し替え点） |
@@ -709,7 +762,9 @@ Response:
 | `app.services.auth` | Neon Auth の JWT の確認（EdDSA、`iss` / `aud`、期限、JWKS のキャッシュ）と、`sub` での `users` のひもづけ |
 | `app.services.sources` | ソースの一覧と取得（持ち主の分だけ。他人の分は無いときと同じ扱い） |
 | `app.services.vocabulary` | 単語帳の保存（単語の整形、出典の確認、二重保存の判定）・一覧・削除と、復習の答えの記録（`record_review`）。commit はせず、入口の `app.api.vocabulary` が確定する |
-| `app.services.katakana` | CMUdict の読み込みと ARPAbet からカタカナへの変換（FR-010 実装時） |
+| `app.services.katakana` | 字幕の行のカタカナの読みを AI に頼んで保存する。AI への指示、答えと本文の突き合わせ、読みの整え方（issue #49） |
+| `app.services.groq_client` | Groq の chat completions を requests で呼ぶ。キーが無い・つながらない・1 分の上限を、それぞれの例外にする |
+| `app.services.ai_usage` | AI を呼んだ回数を 1 日ごとに数え、上限で止める（FR-012） |
 | `app.services.grammar` | 文法解説の生成（Groq 等）とキャッシュ参照（FR-011 実装時） |
 | `app.services.ai_usage` | 日次の使用回数の取得・加算と上限判定（FR-012 実装時） |
 | `app.models` | SQLAlchemy モデル。現時点は users、sources、subtitle_cues、vocabulary_items。FR-011 / FR-012 の cache / usage はそれぞれの実装時に追加する |
@@ -744,7 +799,7 @@ Response:
 | `lib/review` | 復習で出すカードの並べ方（`buildDeck`）と、セリフの中の単語を目立たせるための分け方（`splitSentence`） |
 | `components/YoutubePlayer` | YouTube IFrame Player のラップ。再生位置の通知とシーク |
 | `components/CueList` | 字幕一覧、現在行のハイライトと追従、行クリック。単語を 1 語ずつ分けて表示する |
-| `components/WordPopup` | 意味・品詞・発音・（FR-010 実装後は）カタカナ読みの表示と、単語帳への保存 |
+| `components/WordPopup` | 意味・品詞・発音の表示と、単語帳への保存 |
 | `components/GrammarPanel` | セリフの文法解説の表示（FR-011 実装時） |
 | `components/AiUsageCounter` | AI 使用回数と上限の表示（FR-012 実装時） |
 | `lib/api` | バックエンド API クライアント。現時点は sources の一覧と詳細（字幕つき）、YouTube とファイルの取り込み、辞書、単語帳の保存・一覧・削除。エラーは `code` と `status` を持つ `ApiError` にそろえる |
@@ -838,7 +893,12 @@ Response:
 - 意味を調べている間は、保存ボタンを押せない。同じ字幕行の同じ単語がもう単語帳にあるときは、ボタンを「保存済み」にして押せなくする。保存したら「単語帳に保存しました。」、すでにあったら「この単語は、このセリフでもう保存してあります。」と出す
 - 単語帳の「開く」から来たときは、URL に `?cue={字幕行の id}` が付く。その行を青の破線で囲み、字幕一覧をその行までスクロールする（再生中の行の緑とは別に見せる）。再生中の行と同じになったときは、緑の背景に青の破線を重ねて、両方がわかるようにする
 - ヘッダーの連続学習日数と XP は、画面をまたいで表示する。AI 使用回数（例: `AI 3/1000`）は FR-012 実装後に出す
-- 単語ポップアップのカタカナ読みは FR-010 実装後に出す
+- 字幕の欄の右上に「カタカナ」のスイッチ（`role="switch"`）を置く。オン・オフはブラウザ（`localStorage` の `katakana-on`）に覚えさせ、オフのときは AI を呼ばない（issue #49）
+- オンにすると、保存済みの読み（`GET /api/sources/{id}/katakana`）を読み、まだ無い行を、今の行（無ければ先頭）から後ろ、そのあと前の順に、20 行ずつ `POST` で頼む。作れた行から順に出す
+- 読みは、まとまりごとに `<ruby>` で英文の上に小さく振る。まとまりの中の単語も、これまでどおり押すと意味が出る。読みは真ん中に寄せる（`ruby-align: center`。1 文字ずつ広げると読みにくいため）。オンのときは行の間を広げる
+- 作っている途中の行は「読みを作っています…」、作れなかった行（`failed`）は「この行の読みは作れませんでした」と小さく出す
+- オンのときは「AI が作った、ネイティブの話し方に近い読みの目安です。ときどき誤りが混ざります。」と、今日の AI の使用回数を出す
+- 1 分の上限（`AI_RATE_LIMITED`）なら 15 秒待って頼み直す。今日の上限・つながらないときは、理由を赤い帯で出して止める。字幕・意味・単語帳はそのまま使える
 
 #### 単語帳画面（`/vocabulary`）
 
@@ -893,8 +953,8 @@ Response:
 | 画面 | パス | 利用する機能 |
 |------|------|----------------|
 | トップ | `/` | FR-001, FR-002 |
-| 学習画面 | `/study/[sourceId]` | FR-003, FR-004, FR-005（保存）。MVP 後は FR-010, FR-011, FR-012 |
-| 単語帳 | `/vocabulary` | FR-005（一覧・削除・出典へ戻る）。MVP 後は FR-010（カタカナ） |
+| 学習画面 | `/study/[sourceId]` | FR-003, FR-004, FR-005（保存）、FR-010（字幕のカタカナ）、FR-012（AI の使用回数）。MVP 後は FR-011 |
+| 単語帳 | `/vocabulary` | FR-005（一覧・削除・出典へ戻る） |
 | 復習 | `/review` | FR-006（カードで復習し、「覚えた / まだ」を記録する） |
 
 上表は目標の対応である。`/` の FR-001 と FR-002（URL 入力とファイル選択）、学習画面の FR-003（動画と字幕の同期）と FR-004（単語の意味）、FR-005（学習画面からの保存と単語帳画面）は実装済みである。ここまでで MVP（FR-001〜FR-005）がそろう。
@@ -959,6 +1019,12 @@ Response:
 - 許可ヘッダー: `Authorization`, `Content-Type`
 - API へは Cookie を送らず、JWT を `Authorization` ヘッダーで渡すので、`allow_credentials` は付けない（FR-009）
 
+### 6.3.1 外部に送るデータ（issue #49）
+
+- カタカナの読みを作るため、字幕の英文を Groq に送る。オーナーが了承した（2026-11-23）
+- 送るのは字幕の本文だけで、利用者のメールアドレスや ID は送らない
+- Groq の API キーは環境変数にだけ置き、ログや会話に出さない
+
 ### 6.4 環境変数管理
 
 - `.env` で管理し、`.gitignore` に `.env` を含める
@@ -993,7 +1059,8 @@ Response:
 | NOT_FOUND | リソースが見つからない | 404 |
 | WORD_NOT_FOUND | 単語の語釈が見つからない | 404 |
 | YOUTUBE_TRANSCRIPT_UNAVAILABLE | YouTube 字幕を取得できない | 422 |
-| AI_QUOTA_EXCEEDED | AI の無料枠の上限に達した | 429 |
+| AI_QUOTA_EXCEEDED | 今日の AI の使用回数が上限（`GROQ_DAILY_REQUEST_LIMIT`）に達した | 429 |
+| AI_RATE_LIMITED | AI（Groq）の 1 分あたりの上限に当たった。少し待てば使える | 429 |
 | EXTERNAL_API_ERROR | 外部API（辞書や AI など）の障害 | 502 |
 | INTERNAL_ERROR | 内部エラー | 500 |
 
@@ -1039,7 +1106,7 @@ Response:
 - 字幕ファイルの解析（2MB 以下）: 数秒以内（2MB・約 2.4 万行の .srt で約 1.8 秒を確認）
 - YouTube 字幕取得: 外部ライブラリの応答に依存する。バックエンドはタイムアウトを設ける（YouTube への 1 回の通信ごとに 30 秒。タイトルを取る oEmbed は 5 秒）
 - 辞書API: 外部APIの応答に依存する。バックエンドはタイムアウトを設ける（目安: 5秒）
-- カタカナ読み: ローカル変換のため、1秒以内を目標とする
+- カタカナの読み: AI に 20 行ずつ頼むので 1 回 3〜5 秒かかる（2026-11-23 の実測）。保存済みの行はすぐ出る。Groq の 1 分の上限（8,000 トークン）のため、長い動画は全部そろうまで 1〜2 分かかる
 - 文法解説（キャッシュヒット）: 1秒以内
 - 文法解説（新規生成）: 外部 AI API の応答に依存する。バックエンドはタイムアウトを設ける（目安: 30秒）
 
@@ -1070,7 +1137,7 @@ Response:
 | 字幕解析 | 自前パーサ（`app.services.subtitle_parser`） | `.srt` / `.vtt`。アップロードの受け取りに python-multipart 0.0.34 |
 | 辞書参照 | Free Dictionary API | 無料、登録不要。バックエンドから requests で呼び出す（タイムアウト 5 秒）。`app.services.dictionary` に閉じる。発音記号と英語の語釈に使う |
 | 英和辞書 | EJDict（コミット `2dd9e71`） | パブリックドメイン（CC0）。`backend/app/data/ejdict.tsv.gz` に同梱し、ネットワークを使わない。取得元と作り直し方は `backend/app/data/README.md`。`app.services.ejdict` に閉じる |
-| カタカナ読み | CMU Pronouncing Dictionary | 無料。ARPAbet からカタカナへ変換する。FR-010 実装時 |
+| カタカナの読み | Groq（`openai/gpt-oss-120b`） | 無料枠（カード不要。1 日 1,000 回・20 万トークン、1 分 30 回・8,000 トークン。2026-11-23 時点）。字幕の英文を Groq に送ることはオーナーが了承した。FR-010 / FR-012、issue #49 |
 | 文法解説 | Groq API（第一候補） | 無料枠。モデル例: `gpt-oss-120b`。日次上限の目安は 1,000 リクエスト。FR-011 実装時 |
 
 ### 10.2 フロントエンド
@@ -1108,9 +1175,9 @@ Response:
 | FRONTEND_ORIGIN | CORS で許可するオリジン | http://localhost:3000 |
 | NEXT_PUBLIC_API_BASE_URL | フロントから見た API のベース URL | http://localhost:8000 |
 | DICTIONARY_API_BASE_URL | 辞書APIのベース URL（任意）。空なら Free Dictionary API の既定の URL を使う | （空） または https://api.dictionaryapi.dev/api/v2/entries/en |
-| GROQ_API_KEY | Groq API キー（FR-011 実装時） | （実値は `.env` のみ。`.env.example` には空またはダミー） |
-| GROQ_MODEL | 文法解説に使うモデル名 | gpt-oss-120b |
-| GROQ_DAILY_REQUEST_LIMIT | 1 日あたりの AI リクエスト上限 | 1000 |
+| GROQ_API_KEY | Groq API キー（issue #49）。空なら AI を使う機能だけが止まる | （実値は `.env` のみ。`.env.example` には空またはダミー） |
+| GROQ_MODEL | AI のモデル名（Groq では「提供元/名前」の形） | openai/gpt-oss-120b |
+| GROQ_DAILY_REQUEST_LIMIT | 1 日あたりの AI リクエスト上限（Groq の無料枠より少し低く） | 800 |
 | LOG_LEVEL | ログレベル | INFO |
 | APP_ENV | 動いている環境。`local` / `test` / `stg` / `prod`。`stg` / `prod` では `NEON_AUTH_BASE_URL` が無いと API が起動しない | local |
 | NEON_AUTH_BASE_URL | Neon Auth の Auth URL。画面（ログイン）と API（JWT の確認）の両方で使う | https://ep-xxxx.neonauth.us-east-1.aws.neon.tech/neondb/auth |
@@ -1184,6 +1251,7 @@ PBL-individual/
 │           ├── cues.ts
 │           ├── dictionary.ts
 │           ├── importMessages.ts
+│           ├── katakana.ts
 │           └── review.ts
 └── backend/
     ├── Dockerfile
@@ -1199,7 +1267,8 @@ PBL-individual/
     │       ├── 0002_subtitle_cues_create_subtitle_cues_table.py
     │       ├── 0003_vocabulary_items_create_vocabulary_items_table.py
     │       ├── 0004_users_add_users_and_owner_columns.py
-    │       └── 0005_vocabulary_review_add_review_columns.py
+    │       ├── 0005_vocabulary_review_add_review_columns.py
+    │       └── 0006_katakana_add_cue_katakana_and_ai_usage.py
     ├── app/
     │   ├── __init__.py
     │   ├── main.py
@@ -1217,9 +1286,8 @@ PBL-individual/
     │   │   ├── sources.py
     │   │   ├── dictionary.py
     │   │   ├── vocabulary.py
-    │   │   ├── pronunciation.py
-    │   │   ├── explanations.py
-    │   │   └── ai_usage.py
+    │   │   ├── katakana.py          # 字幕のカタカナと AI の使用回数（issue #49）
+    │   │   └── explanations.py      # 文法解説（FR-011 実装時）
     │   └── services/
     │       ├── auth.py
     │       ├── sources.py
@@ -1231,8 +1299,9 @@ PBL-individual/
     │       ├── inflection.py
     │       ├── vocabulary.py
     │       ├── katakana.py
-    │       ├── grammar.py
-    │       └── ai_usage.py
+    │       ├── groq_client.py
+    │       ├── ai_usage.py
+    │       └── grammar.py           # 文法解説（FR-011 実装時）
     └── tests/
         ├── conftest.py
         ├── fixtures/
@@ -1245,6 +1314,7 @@ PBL-individual/
         ├── test_dictionary.py
         ├── test_ejdict.py
         ├── test_inflection.py
+        ├── test_katakana.py
         ├── test_subtitle_parser.py
         ├── test_sentence_cues.py
         ├── test_vocabulary.py
@@ -1306,7 +1376,7 @@ services:
       FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:3000}
       DICTIONARY_API_BASE_URL: ${DICTIONARY_API_BASE_URL:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
-      GROQ_MODEL: ${GROQ_MODEL:-gpt-oss-120b}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
       GROQ_DAILY_REQUEST_LIMIT: ${GROQ_DAILY_REQUEST_LIMIT:-1000}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     volumes:
@@ -1490,3 +1560,4 @@ PR では、GitHub Actions（`.github/workflows/ci.yml`）が同じ `pytest` を
 | 0.18 | 2026-11-23 | Griff | 変化形の単語を元の形で英和辞書から引く（issue #43）。単語の意味取得API（3.5）に `base_form` と `inflection`、引き直しの規則、「〜した」への言い換えを追記。単語ポップアップと単語帳の保存（5.1）、モジュール（4.1）、テストでの差し替え（16.4）を更新 |
 | 0.19 | 2026-11-23 | Griff | 復習カード（FR-006、issue #45）を追加。`vocabulary_items` に `review_status` と `last_reviewed_at`（2 章、マイグレーション 0005）、復習の答えを記録する API（3.6）、復習画面（5.1 / 5.2）、モジュール（4.1 / 4.2）、ディレクトリ構成を更新 |
 | 0.20 | 2026-11-23 | Griff | 画面の骨組みを左のメニューに作り直した（issue #48、案B）。5.1 に「全画面の骨組み」を追記し、トップ・単語帳・復習・学習画面の並べ方の変更を反映。見た目（5.5）、モジュール（4.2、`AppHeader` → `AppShell`）、ディレクトリ構成を更新 |
+| 0.21 | 2026-11-23 | Griff | 字幕のカタカナの読み（FR-010）と AI の使用回数（FR-012）を追加（issue #49）。CMUdict 案から、Groq で字幕の行ごとに作って保存する形に変更。`cue_katakana` と `ai_usage_daily`（2 章、マイグレーション 0006）、3.7 を書き直し、3.9、エラーコード（`AI_RATE_LIMITED`）、外部に送るデータ（6.3.1）、学習画面（5.1）、モジュール、技術スタック、環境変数、性能、ディレクトリ構成を更新 |

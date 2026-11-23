@@ -222,3 +222,47 @@ export async function deleteVocabularyItem(itemId: string): Promise<void> {
     method: "DELETE",
   });
 }
+
+// 字幕のカタカナの読み（issue #49）
+
+export type KatakanaChunk = {
+  /** 字幕の本文の中の位置（start は含む、end は含まない）。 */
+  start: number;
+  end: number;
+  kana: string;
+};
+
+export type KatakanaLine = {
+  cue_id: string;
+  /** ok: 読みがある / failed: AI の答えが字幕と合わず、読みを作れなかった。 */
+  status: "ok" | "failed";
+  chunks: KatakanaChunk[];
+};
+
+export type AiUsage = {
+  date: string;
+  used: number;
+  limit: number;
+  remaining: number;
+};
+
+/** 保存してある読みを返す。AI は呼ばない。 */
+export async function listKatakana(sourceId: string): Promise<KatakanaLine[]> {
+  const body = await request<{ items: KatakanaLine[] }>(`/api/sources/${encodeURIComponent(sourceId)}/katakana`);
+  return body.items;
+}
+
+/** 指定した行（20 行まで）の読みを返す。まだ無い行は、バックエンドが 1 回で AI に頼んで作る。 */
+export async function generateKatakana(sourceId: string, cueIds: string[]): Promise<KatakanaLine[]> {
+  const body = await request<{ items: KatakanaLine[] }>(`/api/sources/${encodeURIComponent(sourceId)}/katakana`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ cue_ids: cueIds }),
+  });
+  return body.items;
+}
+
+export function getAiUsage(): Promise<AiUsage> {
+  return request<AiUsage>("/api/ai/usage");
+}
+

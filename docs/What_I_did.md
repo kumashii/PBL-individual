@@ -471,7 +471,7 @@
 
 - **日付**: 2026-11-23
 - **issue**: [#48](https://github.com/kumashii/PBL-individual/issues/48)
-- **プルリクエスト**: [#50](https://github.com/kumashii/PBL-individual/pull/50)
+- **プルリクエスト**: [#50](https://github.com/kumashii/PBL-individual/pull/50)（マージ済み、2026-11-23）
 - **何をしたか**:
   画面の骨組みを、上のヘッダーから左のメニューに作り直した（案B）。オーナーと Claude の Design 画面でモックを何度か直し、形を決めた。メニューは開いた状態（説明付き）と畳んだ状態（アイコンだけ）を切り替えられ、畳んだときは「英」のマークにマウスを乗せると「開く」に変わる。開け閉めは、学習画面とほかの画面で分けてブラウザに覚えさせる（既定は学習画面だけ畳む）。狭い画面では上の 2 段に並べる。中身の幅を広げ、トップの 2 つの取り込みを横に並べ、単語帳のカードを 2 列にして高さをそろえ、復習のカードを大きくして進み具合の棒を足した。学習画面の見出しに「← トップに戻る」を置いた。機能の動きは変えていない。設計書（0.20）を更新した。このファイルでは、PR #47 の節をマージ済みに直した。
 - **追加したファイル**:
@@ -487,4 +487,25 @@
   型チェック（`tsc --noEmit`）と `pytest`（`279 passed, 1 warning`）が通ることを確認した。Claude in Chrome で手元の 4 つの画面を開き、メニューの開け閉め、状態の記憶、各画面の並べ方を確かめた。狭い幅は、ページの中に幅 390px の枠を作って確かめた。オーナーも手元で、4 つの画面、メニューの開け閉めと状態の記憶、スマホの幅（Chrome の開発者ツール）、メニューを開いたまま狭くしたときの単語帳を確かめ、すべて問題なかった。詳細は [`docs/verification-log.md`](./verification-log.md) の「左のメニューと広い画面（issue #48）」を参照。
 - **つまずいたこと**:
   モックは幅 1440px で描いたが、オーナーの Chrome の窓は幅 1083px だった。この幅では、トップの取り込みと単語帳のカードが 1 列になり、単語帳は全カードが一番高いカードに合わせられて下が大きく空いた。カードの最小の幅を 340px に下げて、この幅でも 2 列にした。狭い幅では、メニューの帯が 3 段になり、「単語帳」の文字が縦に折り返したので、2 段に組み直した。また、1 列のときに高さをそろえない設定が、CSS の書く順番の誤りで効いていなかった。レビューで、メニューを開いたまま少し狭い幅にすると単語帳の下に余白が出ないかを聞かれ、調べると出ていた。1 列かどうかを画面の幅で判断していたためで、単語帳の欄の幅で判断する（container query）ように直した。
+
+## 字幕にネイティブ寄りのカタカナを振る（PR #51）
+
+- **日付**: 2026-11-23
+- **issue**: [#49](https://github.com/kumashii/PBL-individual/issues/49)
+- **プルリクエスト**: [#51](https://github.com/kumashii/PBL-individual/pull/51)
+- **何をしたか**:
+  学習画面の字幕の欄に「カタカナ」のスイッチを足し、オンにすると字幕の英文の上に、ネイティブの話し方に近いカタカナの読みを振るようにした（FR-010）。読みは AI（Groq の無料枠、`openai/gpt-oss-120b`）に 20 行ずつまとめて頼み、`cue_katakana` に保存して使い回す。1 日の使用回数を `ai_usage_daily` で数え、上限（`GROQ_DAILY_REQUEST_LIMIT`、800）で止める（FR-012）。AI の答えのまとまりは本文の中の位置に直して保存し、画面では `<ruby>` で振る。まとまりの中の単語も、これまでどおり押すと意味が出る。見せ方と 20 行ずつ頼むことは、オーナーとモックで決めた。要件定義書（0.8）・設計書（0.21）・README を更新した。このファイルでは、PR #50 の節をマージ済みに直した。
+- **追加したファイル**:
+  - `backend/alembic/versions/0006_katakana_add_cue_katakana_and_ai_usage.py`、`backend/app/api/katakana.py`、`backend/app/services/katakana.py`、`backend/app/services/groq_client.py`、`backend/app/services/ai_usage.py`、`backend/tests/test_katakana.py`
+  - `frontend/src/lib/katakana.ts`
+- **変更したファイル**:
+  - `backend/app/config.py`、`backend/app/models.py`、`backend/app/schemas.py`、`backend/app/main.py`、`backend/tests/conftest.py`、`backend/tests/test_auth.py`
+  - `frontend/src/components/StudyView.tsx`、`frontend/src/components/CueList.tsx`、`frontend/src/lib/api.ts`、`frontend/src/app/globals.css`
+  - `docker-compose.yml`、`.env.example`、`README.md`、`docs/requirements.md`、`docs/design.md`、`docs/verification-log.md`、`docs/What_I_did.md`
+- **なぜ**:
+  英語の聞き取りでは、単語ごとの読みより、つながりや弱く読む部分（make a → メイカ）がわかることが大事なため（issue #49）。辞書（CMUdict）の単語ごとの読みでは出せないので、オーナーの判断で AI に作らせることにした。無料枠は回数よりトークンが先に尽きるので、指示文を何度も送らずに済むよう 20 行ずつまとめ、作った読みは保存して二度と頼まない。
+- **どう確かめたか**:
+  実際の Groq で指示文を 4 回試し、答えの形とトークン数を確かめた（20 行で約 2,100 トークン、20 行とも本文に合った）。マイグレーション 0006 を当て、戻し、当て直せることを確かめた。型チェック（`tsc --noEmit`）と `pytest`（`321 passed, 1 warning`。42 件追加。テストでは本物の Groq を呼ばない）が通ることを確認した。処理を 12 通りわざと壊し、どれもテストが失敗することを確かめた。Claude in Chrome で手元の学習画面を操作し、スイッチ、読みの表示、単語の意味、オフに戻すことを確かめた。オーナーも実際の字幕で、スイッチで読みを出したり消したりできること、読みの表示、単語を押すと意味が出ること、「今日の AI 使用: n / 800 回」の表示を確かめ、すべて問題なかった。詳細は [`docs/verification-log.md`](./verification-log.md) の「字幕のネイティブ寄りのカタカナ（issue #49）」を参照。
+- **つまずいたこと**:
+  設計書にあった既定のモデル名 `gpt-oss-120b` は Groq では通らず、正しくは `openai/gpt-oss-120b` だった。動いているコンテナが古い既定のまま起動していたので、画面で最初に試したときは「つながりませんでした」になった。指示文は、決まりと例を足すとつながりが出たが、例の "don't know" につられて "Don't be" を「ドンノウ」とする誤りが出たので、例を入れ替えた。考える量を増やすと JSON の形を崩すことがあったので、少なめのままにした。テストでは、AI が単語を書き換えた答え（failed → fail）を、本文の一部として受け入れてしまう誤りが見つかり、単語の切れ目でしか区切らないようにした。また、手元の `.env` に本物のキーが入ったので、テストが本物の Groq を呼ばないよう、テストの準備でキーを空にした。
 

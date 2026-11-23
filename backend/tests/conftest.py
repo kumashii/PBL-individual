@@ -50,6 +50,10 @@ TEST_AUTH_BASE_URL = "https://auth.test.invalid/neondb/auth"
 TEST_AUTH_ORIGIN = "https://auth.test.invalid"
 os.environ["NEON_AUTH_BASE_URL"] = TEST_AUTH_BASE_URL
 os.environ["APP_ENV"] = "test"
+# テストでは本物の Groq を呼ばない。手元の .env にキーがあっても空にし、AI を使うテストは差し替えたうえでキーを入れる。
+os.environ["GROQ_API_KEY"] = ""
+os.environ["GROQ_MODEL"] = "openai/gpt-oss-120b"
+os.environ["GROQ_DAILY_REQUEST_LIMIT"] = "800"
 
 from fastapi.testclient import TestClient  # noqa: E402
 

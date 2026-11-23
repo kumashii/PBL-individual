@@ -1,3 +1,4 @@
+from datetime import date as date_type
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
@@ -106,3 +107,38 @@ class VocabularyList(BaseModel):
 class VocabularyDeleted(BaseModel):
     status: str
     id: UUID
+
+
+# 字幕のカタカナの読み（issue #49）
+
+
+class KatakanaChunk(BaseModel):
+    # 字幕の本文の中の位置（start は含む、end は含まない）。画面はこの位置で本文を切り分けて、上に読みを振る。
+    start: int
+    end: int
+    kana: str
+
+
+class KatakanaLine(BaseModel):
+    cue_id: UUID
+    # ok: 読みがある / failed: AI の答えが字幕と合わず、読みを作れなかった
+    status: Literal["ok", "failed"]
+    chunks: list[KatakanaChunk]
+
+
+class KatakanaList(BaseModel):
+    items: list[KatakanaLine]
+
+
+class KatakanaGenerate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    cue_ids: list[UUID] = Field(min_length=1)
+
+
+class AiUsageRead(BaseModel):
+    date: date_type
+    used: int
+    limit: int
+    remaining: int
+
