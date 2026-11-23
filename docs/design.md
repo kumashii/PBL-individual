@@ -699,7 +699,7 @@ Response:
 | `app/layout` | 全画面共通の外枠。`VocabularyProvider` と `AppHeader` を置く |
 | `proxy.ts` | ログインしていなければ、どの画面もログイン画面（`/auth/sign-in`）へ移す（Next.js 16 の proxy。Neon Auth の `auth.middleware`）。`/api/auth`、`/auth/sign-in`、`/auth/sign-up` はログインなしで開ける |
 | `app/api/auth/[...path]/route` | ログイン・登録・ログアウトの要求を Neon Auth へ中継する。ログインの Cookie はこの画面の住所に置く |
-| `app/auth/sign-in/page`、`app/auth/sign-up/page` | ログイン画面と登録画面。`AuthForm` を置く。ログイン中に開いたら、トップへ移す（`redirectIfSignedIn`。戻るボタンでブラウザが前の画面を出したときは読み直して同じ確認をする） |
+| `app/auth/sign-in/page`、`app/auth/sign-up/page` | ログイン画面と登録画面。`AuthForm` を置く。ログイン中に開いたら、トップへ移す（`redirectIfSignedIn`。戻るボタンでブラウザが前の画面を出したときは読み直して同じ確認をする）。Cookie を読むので `dynamic = "force-dynamic"` にする（ビルドで前もって作らない） |
 | `components/AuthForm` | メールアドレスとパスワードで、ログイン・登録する。登録の名前はメールアドレスの `@` より前を使う。Neon Auth は登録と同時にログインさせるが、登録のあとはいったんログアウトし、ログイン画面に「登録しました」と出してログインしてもらう（オーナーの判断、2026-11-23） |
 | `lib/auth/server`、`lib/auth/client` | Neon Auth のサーバー側とブラウザ側の設定。`getAccessToken` が API に渡す JWT を返す |
 | `app/vocabulary/page` | 単語帳画面。`VocabularyList` を置く |
@@ -1050,6 +1050,9 @@ Response:
 
 ```
 PBL-individual/
+├── .github/
+│   └── workflows/
+│       └── ci.yml        # PR で pytest・型チェック・ビルドを走らせる（issue #41）
 ├── docker-compose.yml
 ├── .env.example
 ├── .gitignore
@@ -1344,6 +1347,8 @@ docker compose exec backend pytest
 
 backend コンテナの中で実行する。DB コンテナが起動している必要がある。
 
+PR では、GitHub Actions（`.github/workflows/ci.yml`）が同じ `pytest` を自動で走らせる（issue #41）。CI では PostgreSQL 16 をサービスコンテナで立て、`DATABASE_URL` をそこに向ける。テスト用の DB（`_test` 付き）は、手元と同じくテストが自分で作る。フロントエンドは型チェックとビルドを走らせ、ビルドにはダミーのログイン設定を渡す。
+
 ### 16.2 テスト用のデータベース
 
 - 開発用の DB を汚さないよう、同じ PostgreSQL の中に、テスト専用の DB を使う。名前は `DATABASE_URL` の DB 名の末尾に `_test` を付けたもの（既定では `subtitle_learning_test`）。新しい環境変数は増やさない
@@ -1391,3 +1396,4 @@ backend コンテナの中で実行する。DB コンテナが起動している
 | 0.14 | 2026-11-22 | Griff | YouTube の字幕を取り込むときに一文ずつの行にまとめ直す規則（3.2）を追記。モジュール（4.1）、ログの例（8.3）、データフロー（14.1）、ディレクトリ構成を更新 |
 | 0.15 | 2026-11-22 | Griff | 単語の意味取得API（3.5）に英和辞書 EJDict の日本語の意味（`japanese_meanings`）を加え、英和だけに載っている語・英英辞書の障害のときの扱いを追記。単語ポップアップ（5.1）を日本語の意味を出す形に変え、単語帳に保存する意味を日本語にした。構成図、モジュール（4.1）、単語の切り出し（5.4）、技術スタック、データフロー（14.3）、テストでの差し替え（16.4）、ディレクトリ構成を更新 PR #38 のレビューを受けて、英英辞書につながらないときの `'s` の引き直しを追記 |
 | 0.16 | 2026-11-23 | Griff | ログイン（FR-009、issue #37）を追加。`users` テーブルと `sources` / `vocabulary_items` の `user_id`、一意制約の作り直し（2 章、マイグレーション 0004）、API ごとのログインの要否と 401・404 の使い分け（3 章）、認証（6.1）を本文にした。CORS（6.3）、環境変数（6.4 / 11 章）、`UNAUTHORIZED`（7.2）、TBD-002（15 章）、モジュール（4.1 / 4.2）、テストでの JWT（16.4）、ディレクトリ構成を更新。stg を公開していることに合わせ、公開環境（1 章）・秘密情報・TBD-005 の記述を直した |
+| 0.17 | 2026-11-23 | Griff | CI（issue #41）を追加。テストの実行方法（16.1）、ディレクトリ構成、ログイン画面・登録画面を `force-dynamic` にしたこと（4.2）を追記 |
