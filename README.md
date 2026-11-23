@@ -52,6 +52,18 @@ curl -fsS http://localhost:8000/api/vocabulary -H "Authorization: Bearer $TOKEN"
 
 通行証が無い・期限切れ・正しくないときは HTTP 401 `{"error":{"code":"UNAUTHORIZED","message":"ログインしてください。","details":{}}}` です。他人の単語や動画を ID で指定したときは HTTP 404 です。
 
+## 字幕のカタカナ（AI）
+
+学習画面の字幕の欄にある「カタカナ」のスイッチをオンにすると、字幕の英文の上に、ネイティブの話し方に近いカタカナの読みを振ります（issue #49）。読みは AI（Groq の無料枠、`openai/gpt-oss-120b`）が 20 行ずつ作り、DB に保存して使い回します。
+
+使うには、Groq に登録して API キーを発行し、`.env` に書きます（キーは会話やリポジトリに書かないでください）。
+
+- `GROQ_API_KEY`: Groq の API キー。空なら、カタカナの機能だけが「つながりませんでした」になり、ほかは動きます
+- `GROQ_DAILY_REQUEST_LIMIT`: 1 日に AI を呼ぶ回数の上限（既定 800。Groq の無料枠 1,000 回より少し低く）。上限に達すると、その日は新しい読みを作りません
+- `GROQ_MODEL`: 既定の `openai/gpt-oss-120b` のままで使います（Groq のモデル名は「提供元/名前」の形です）
+
+`.env` を変えたら、`docker compose up -d backend` でバックエンドを起動し直してください。今日の使用回数は `GET /api/ai/usage` で見られます。字幕の英文は Groq に送られます（利用者の情報は送りません）。
+
 ## 動作確認
 
 トップページ:
