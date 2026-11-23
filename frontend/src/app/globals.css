@@ -638,6 +638,17 @@ a.button-secondary {
   overflow-wrap: anywhere;
 }
 
+/* 復習で「覚えた」にした単語の印（issue #45）。 */
+.badge-known {
+  align-self: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--color-green-dark);
+  background: var(--color-green-soft);
+}
+
 .vocabulary-date {
   margin-left: auto;
   font-size: 0.85rem;

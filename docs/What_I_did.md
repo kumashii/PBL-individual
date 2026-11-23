@@ -452,13 +452,13 @@
 - **issue**: [#45](https://github.com/kumashii/PBL-individual/issues/45)
 - **プルリクエスト**: [#47](https://github.com/kumashii/PBL-individual/pull/47)
 - **何をしたか**:
-  復習画面（`/review`）を足した（FR-006）。単語帳の単語を 1 枚ずつカードで出し、表は単語と出てきたセリフ（単語を目立たせる）、めくると発音と意味を出す。「覚えた」「まだ」を押すと `POST /api/vocabulary/{id}/review` で記録して次へ進み、最後に「◯ 枚中 ◯ 枚を覚えた」を出す。次に開いたときは「まだ」と未回答の単語から出す。マイグレーション 0005 で `vocabulary_items` に `review_status`（unknown / learning / known）と `last_reviewed_at` を足した。キーボード（スペースでめくる、← まだ、→ 覚えた）でも操作できる。ヘッダーに「復習」を足した。「覚えた / まだ」を記録すること、間隔反復は入れないことは、オーナーと決めた。要件定義書（0.7）・設計書（0.19）・README を更新した。このファイルでは、PR #44 の節をマージ済みに直した。
+  復習画面（`/review`）を足した（FR-006）。単語帳の単語を 1 枚ずつカードで出し、表は単語と出てきたセリフ（単語を目立たせる）、めくると発音と意味を出す。「覚えた」「まだ」を押すと `POST /api/vocabulary/{id}/review` で記録して次へ進み、最後に「◯ 枚中 ◯ 枚を覚えた」を出す。次に開いたときは「まだ」と未回答の単語から出す。マイグレーション 0005 で `vocabulary_items` に `review_status`（unknown / learning / known）と `last_reviewed_at` を足した。キーボード（スペースでめくる、← まだ、→ 覚えた）でも操作できる。ヘッダーに「復習」を足した。単語帳の画面では、「覚えた」単語に印を付けた（オーナーの判断）。「覚えた / まだ」を記録すること、間隔反復は入れないことは、オーナーと決めた。要件定義書（0.7）・設計書（0.19）・README を更新した。このファイルでは、PR #44 の節をマージ済みに直した。
 - **追加したファイル**:
   - `backend/alembic/versions/0005_vocabulary_review_add_review_columns.py`
   - `frontend/src/app/review/page.tsx`、`frontend/src/components/ReviewView.tsx`、`frontend/src/lib/review.ts`
 - **変更したファイル**:
   - `backend/app/models.py`、`backend/app/schemas.py`、`backend/app/services/vocabulary.py`、`backend/app/api/vocabulary.py`、`backend/tests/test_vocabulary.py`、`backend/tests/test_auth.py`
-  - `frontend/src/lib/api.ts`、`frontend/src/components/AppHeader.tsx`、`frontend/src/app/globals.css`
+  - `frontend/src/lib/api.ts`、`frontend/src/components/AppHeader.tsx`、`frontend/src/components/VocabularyList.tsx`、`frontend/src/app/globals.css`
   - `README.md`、`docs/requirements.md`、`docs/design.md`、`docs/verification-log.md`、`docs/What_I_did.md`
 - **なぜ**:
   「字幕で出会う → 単語帳に保存 → 復習する」で、学習の流れを一周させるため（issue #45）。保存しただけでは見直す機会がなく、覚えたかどうかもわからない。締め切り（2026-12-03）前なので、間隔反復は入れず、「覚えた / まだ」の最後の答えだけを記録する小さな形にした。
