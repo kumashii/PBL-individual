@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 
-import type { KatakanaLine, SubtitleCue } from "@/lib/api";
+import type { KatakanaLine, SubtitleCue, TranslationLine } from "@/lib/api";
 import { formatCueTime, isLookupWord, splitCueText } from "@/lib/cues";
 import { splitByChunks } from "@/lib/katakana";
 
@@ -22,6 +22,12 @@ type Props = {
   readings?: Map<string, KatakanaLine>;
   /** 読みを作っている途中の行の cue_id。 */
   pendingIds?: Set<string>;
+  /** 日本語訳を英文の下に出すか（issue #52）。 */
+  showTranslation?: boolean;
+  /** 行ごとの訳（cue_id → 訳）。まだ無い行は入っていない。 */
+  translations?: Map<string, TranslationLine>;
+  /** 訳を作っている途中の行の cue_id。 */
+  translationPendingIds?: Set<string>;
 };
 
 export function CueList({
@@ -33,6 +39,9 @@ export function CueList({
   showKana = false,
   readings,
   pendingIds,
+  showTranslation = false,
+  translations,
+  translationPendingIds,
 }: Props) {
   const listRef = useRef<HTMLOListElement>(null);
 
@@ -59,6 +68,7 @@ export function CueList({
         const isCurrent = index === currentIndex;
         const time = formatCueTime(cue.start_ms);
         const reading = readings?.get(cue.id);
+        const translation = translations?.get(cue.id);
         return (
           <li
             key={cue.id}
@@ -75,32 +85,48 @@ export function CueList({
             ) : (
               <span className="cue-time">{time}</span>
             )}
-            <p className="cue-text">
-              {showKana && reading?.status === "ok"
-                ? // 読みのまとまりごとに <ruby> で上に振る。まとまりの中の単語も、これまでどおり押せるボタンにする。
-                  splitByChunks(cue.text, reading.chunks).map((segment, segmentIndex) =>
-                    segment.kana ? (
-                      <ruby key={segmentIndex} className="kana-chunk">
-                        {renderWords(segment.text, cue, onWordClick)}
-                        <rt>{segment.kana}</rt>
-                      </ruby>
-                    ) : (
-                      <span key={segmentIndex}>{renderWords(segment.text, cue, onWordClick)}</span>
-                    ),
-                  )
-                : renderWords(cue.text, cue, onWordClick)}
-              {showKana && reading === undefined && pendingIds?.has(cue.id) ? (
-                <span className="kana-status">読みを作っています…</span>
-              ) : null}
-              {showKana && reading?.status === "failed" ? (
-                <span className="kana-status">この行の読みは作れませんでした</span>
-              ) : null}
-            </p>
+            <div className="cue-body">
+              <p className="cue-text">
+                {showKana && reading?.status === "ok"
+                  ? // 読みのまとまりごとに <ruby> で上に振る。まとまりの中の単語も、これまでどおり押せるボタンにする。
+                    splitByChunks(cue.text, reading.chunks).map((segment, segmentIndex) =>
+                      segment.kana ? (
+                        <ruby key={segmentIndex} className="kana-chunk">
+                          {renderWords(segment.text, cue, onWordClick)}
+                          <rt>{segment.kana}</rt>
+                        </ruby>
+                      ) : (
+                        <span key={segmentIndex}>{renderWords(segment.text, cue, onWordClick)}</span>
+                      ),
+                    )
+                  : renderWords(cue.text, cue, onWordClick)}
+                {showKana && reading === undefined && pendingIds?.has(cue.id) ? (
+                  <span className="kana-status">読みを作っています…</span>
+                ) : null}
+                {showKana && reading?.status === "failed" ? (
+                  <span className="kana-status">この行の読みは作れませんでした</span>
+                ) : null}
+              </p>
+              {showTranslation ? renderTranslation(translation, translationPendingIds?.has(cue.id) ?? false) : null}
+            </div>
           </li>
         );
       })}
     </ol>
   );
+}
+
+function renderTranslation(translation: TranslationLine | undefined, pending: boolean) {
+  if (translation?.status === "ok") {
+    return <p className="cue-translation">{translation.text}</p>;
+  }
+  if (translation?.status === "failed") {
+    return <span className="kana-status">この行の訳は作れませんでした</span>;
+  }
+  if (pending) {
+    return <span className="kana-status">訳を作っています…</span>;
+  }
+  return null;
 }
 
 function renderWords(text: string, cue: SubtitleCue, onWordClick: (word: string, cue: SubtitleCue) => void) {

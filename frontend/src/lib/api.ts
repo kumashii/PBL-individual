@@ -266,3 +266,27 @@ export function getAiUsage(): Promise<AiUsage> {
   return request<AiUsage>("/api/ai/usage");
 }
 
+// 字幕の一文ごとの日本語訳（issue #52）。1 日の回数はカタカナと共通（getAiUsage）。
+
+export type TranslationLine = {
+  cue_id: string;
+  /** ok: 訳がある / failed: AI の答えにこの行の訳が無く、作れなかった。 */
+  status: "ok" | "failed";
+  text: string;
+};
+
+/** 保存してある訳を返す。AI は呼ばない。 */
+export async function listTranslations(sourceId: string): Promise<TranslationLine[]> {
+  const body = await request<{ items: TranslationLine[] }>(`/api/sources/${encodeURIComponent(sourceId)}/translations`);
+  return body.items;
+}
+
+/** 指定した行（20 行まで）の訳を返す。まだ無い行は、バックエンドが 1 回で AI に頼んで作る。 */
+export async function generateTranslations(sourceId: string, cueIds: string[]): Promise<TranslationLine[]> {
+  const body = await request<{ items: TranslationLine[] }>(`/api/sources/${encodeURIComponent(sourceId)}/translations`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ cue_ids: cueIds }),
+  });
+  return body.items;
+}
