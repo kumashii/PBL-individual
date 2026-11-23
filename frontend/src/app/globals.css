@@ -973,6 +973,8 @@ a.button-secondary {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  /* カードが 1 列になるかは、画面の幅ではなくこの欄の幅で決まる（メニューの開け閉めで変わるため）。 */
+  container-type: inline-size;
 }
 
 .vocabulary-summary {
@@ -1008,8 +1010,10 @@ a.button-secondary {
   padding: 18px;
 }
 
-/* 1 列になる狭い画面では高さをそろえない。いちばん長いカードに全部が合わせられ、下が大きく空くため。 */
-@media (max-width: 720px) {
+/* 1 列のときは高さをそろえない。いちばん長いカードに全部が合わせられ、下が大きく空くため。
+   2 列になるのは欄の幅が 340px × 2 + 16px（696px）以上のとき。画面の幅で判断すると、メニューを開いたまま
+   少し狭い窓にしたとき（欄は 1 列なのに画面は広い）に余白が出ていた（PR #50 のレビュー）。 */
+@container (max-width: 695px) {
   .vocabulary-list {
     grid-auto-rows: auto;
   }
