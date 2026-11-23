@@ -26,6 +26,12 @@ class Settings(BaseSettings):
     # API はここから公開鍵（JWKS）を取り、ログインの通行証（JWT）を確かめる。
     # 空だと、どの通行証も確かめられないので、ログインが要る API はすべて 401 になる。
     neon_auth_base_url: str = ""
+    # 字幕のカタカナを作る AI（Groq、issue #49）。キーが空なら AI を使う機能だけが止まり、ほかは動く。
+    groq_api_key: str = ""
+    # Groq のモデル名は「提供元/名前」の形（2026-11-23 に /models で確かめた）。
+    groq_model: str = "openai/gpt-oss-120b"
+    # 1 日に AI を呼ぶ回数の上限（FR-012）。Groq の無料枠（1 日 1,000 回）より少し低くする。
+    groq_daily_request_limit: int = 800
 
     @model_validator(mode="after")
     def _require_auth_in_public_envs(self) -> "Settings":

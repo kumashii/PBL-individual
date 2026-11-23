@@ -1,8 +1,9 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -13,6 +14,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy import text as sql_text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -157,6 +159,45 @@ class VocabularyItem(Base):
     # 復習カードの結果（issue #45）。unknown: まだ一度も答えていない / learning: 「まだ」/ known: 「覚えた」。
     review_status: Mapped[str] = mapped_column(String(16), server_default=text("'unknown'"))
     last_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class CueKatakana(Base):
+    """字幕の 1 行のカタカナの読み（issue #49）。AI で一度作ったら保存し、次からは AI を呼ばない。"""
+
+    __tablename__ = "cue_katakana"
+    __table_args__ = (
+        CheckConstraint("status IN ('ok', 'failed')", name="ck_cue_katakana_status"),
+    )
+
+    cue_id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("subtitle_cues.id", name="fk_cue_katakana_cue_id_subtitle_cues", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    # ok: chunks に読みがある / failed: AI の答えが字幕と合わず、読みを作れなかった（何度も頼まないよう残す）。
+    status: Mapped[str] = mapped_column(String(16))
+    # [{"start": 0, "end": 9, "kana": "ウィ フェイウド"}, ...]。start / end は字幕の本文の文字の位置。
+    chunks: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    model: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=text("now()"),
+    )
+
+
+class AiUsageDaily(Base):
+    """AI を呼んだ回数の 1 日ごとの合計（FR-012）。Groq の無料枠は組織ごとなので、利用者ごとには分けない。"""
+
+    __tablename__ = "ai_usage_daily"
+    __table_args__ = (CheckConstraint("request_count >= 0", name="ck_ai_usage_daily_request_count"),)
+
+    usage_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    request_count: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    token_count: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=text("now()"),
+    )
 
 
 class User(Base):

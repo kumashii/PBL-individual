@@ -34,6 +34,9 @@ PROTECTED = [
     ("DELETE", f"/api/vocabulary/{uuid.UUID(int=1)}", None),
     ("POST", f"/api/vocabulary/{uuid.UUID(int=1)}/review", {"result": "known"}),
     ("GET", "/api/dictionary?word=hello", None),
+    ("GET", f"/api/sources/{uuid.UUID(int=1)}/katakana", None),
+    ("POST", f"/api/sources/{uuid.UUID(int=1)}/katakana", {"cue_ids": [str(uuid.UUID(int=2))]}),
+    ("GET", "/api/ai/usage", None),
 ]
 
 

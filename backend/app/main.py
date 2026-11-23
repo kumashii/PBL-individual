@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from app.api.dictionary import router as dictionary_router
 from app.api.errors import ApiError, error_body
 from app.api.health import router as health_router
+from app.api.katakana import router as katakana_router
 from app.api.sources import router as sources_router
 from app.api.vocabulary import router as vocabulary_router
 from app.config import get_settings
@@ -33,6 +34,8 @@ def configure_logging(level_name: str) -> None:
         "dictionary",
         "vocabulary",
         "auth",
+        "katakana",
+        "groq",
     ):
         named = logging.getLogger(name)
         named.handlers.clear()
@@ -64,6 +67,7 @@ app.include_router(health_router, prefix="/api")
 app.include_router(sources_router, prefix="/api")
 app.include_router(dictionary_router, prefix="/api")
 app.include_router(vocabulary_router, prefix="/api")
+app.include_router(katakana_router, prefix="/api")
 
 
 @app.exception_handler(ApiError)
