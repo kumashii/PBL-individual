@@ -430,7 +430,7 @@
 
 - **日付**: 2026-11-23
 - **issue**: [#43](https://github.com/kumashii/PBL-individual/issues/43)
-- **プルリクエスト**: [#44](https://github.com/kumashii/PBL-individual/pull/44)
+- **プルリクエスト**: [#44](https://github.com/kumashii/PBL-individual/pull/44)（マージ済み、2026-11-23）
 - **何をしたか**:
   英和辞書 EJDict にそのままの形で無い変化形（`failed`、`friends`、`working` など）を、語尾を外した元の形で引き直すようにした（`app/services/inflection.py`）。辞書 API の応答に `base_form`（元の形）と `inflection`（変化の名前）を足し、単語ポップアップに「**fail** の過去形・過去分詞」を出す。過去形・過去分詞では、「〜する」で終わる言い換えだけを「〜した」に変える。`-ed` / `-ing` では動詞の意味を前に出す。発音と英語の語釈は、押した語のまま引く。単語帳にも、画面と同じ形で保存する。見せ方と「〜した」に変える範囲は、オーナーと決めた。設計書（0.18）と README を更新した。検証ログには、PR #39 のマージ後に stg でログインを確かめた結果も書いた。このファイルでは、PR #42 の節をマージ済みに直した。
 - **追加したファイル**:
@@ -445,4 +445,25 @@
   型チェック（`tsc --noEmit`）と `pytest`（`267 passed, 1 warning`。変化形のテストを 37 件追加）が通ることを確認した。処理を 13 通りわざと壊し、どれもテストが失敗することを確かめた。#34 の動画で日本語が出なかった 39 語のうち、30 語で出るようになった。Claude in Chrome で手元の学習画面を操作し、`failed`・`worked`・`friends`・`running` のポップアップと、単語帳への保存を確かめた。オーナーも手元の画面で変化形の単語を押して確かめ、「〜した」と「〜る」が混ざる出方もこのままでよいとした。詳細は [`docs/verification-log.md`](./verification-log.md) の「変化形の単語の日本語の意味（issue #43）」を参照。
 - **つまずいたこと**:
   最初は `died` が `dy`（ジスプロシウムの化学記号）になった。`-ied` を `-y` にする規則を、`-d` を外すだけの規則より先に試していたため。外すだけの候補を先にするように直した。また、`work` は名詞の意味が先に並ぶので、件数を絞ると `worked` に「仕事,労働」や「《複数形で》工場」と出た。〈U〉〈C〉の印だけでは名詞を見分けきれなかったので、意味の終わり方（日本語の動詞はう段の音で終わる）で動詞を見分け、前に出すようにした。わざと壊して確かめたとき、「母音も重なりとみなす」だけテストが通ったので、例の単語を替えた。
+
+## 単語帳の単語をカードで復習する（PR #PRNUM）
+
+- **日付**: 2026-11-23
+- **issue**: [#45](https://github.com/kumashii/PBL-individual/issues/45)
+- **プルリクエスト**: [#PRNUM](https://github.com/kumashii/PBL-individual/pull/PRNUM)
+- **何をしたか**:
+  復習画面（`/review`）を足した（FR-006）。単語帳の単語を 1 枚ずつカードで出し、表は単語と出てきたセリフ（単語を目立たせる）、めくると発音と意味を出す。「覚えた」「まだ」を押すと `POST /api/vocabulary/{id}/review` で記録して次へ進み、最後に「◯ 枚中 ◯ 枚を覚えた」を出す。次に開いたときは「まだ」と未回答の単語から出す。マイグレーション 0005 で `vocabulary_items` に `review_status`（unknown / learning / known）と `last_reviewed_at` を足した。キーボード（スペースでめくる、← まだ、→ 覚えた）でも操作できる。ヘッダーに「復習」を足した。「覚えた / まだ」を記録すること、間隔反復は入れないことは、オーナーと決めた。要件定義書（0.7）・設計書（0.19）・README を更新した。このファイルでは、PR #44 の節をマージ済みに直した。
+- **追加したファイル**:
+  - `backend/alembic/versions/0005_vocabulary_review_add_review_columns.py`
+  - `frontend/src/app/review/page.tsx`、`frontend/src/components/ReviewView.tsx`、`frontend/src/lib/review.ts`
+- **変更したファイル**:
+  - `backend/app/models.py`、`backend/app/schemas.py`、`backend/app/services/vocabulary.py`、`backend/app/api/vocabulary.py`、`backend/tests/test_vocabulary.py`、`backend/tests/test_auth.py`
+  - `frontend/src/lib/api.ts`、`frontend/src/components/AppHeader.tsx`、`frontend/src/app/globals.css`
+  - `README.md`、`docs/requirements.md`、`docs/design.md`、`docs/verification-log.md`、`docs/What_I_did.md`
+- **なぜ**:
+  「字幕で出会う → 単語帳に保存 → 復習する」で、学習の流れを一周させるため（issue #45）。保存しただけでは見直す機会がなく、覚えたかどうかもわからない。締め切り（2026-12-03）前なので、間隔反復は入れず、「覚えた / まだ」の最後の答えだけを記録する小さな形にした。
+- **どう確かめたか**:
+  マイグレーション 0005 を当て、戻し、当て直せることと、既存の単語帳が残ることを確かめた。型チェック（`tsc --noEmit`）と `pytest`（`279 passed, 1 warning`。復習の API のテストを 12 件追加）が通ることを確認した。API の処理を 7 通りわざと壊し、どれもテストが失敗することを確かめた。画面側には自動テストの仕組みがまだ無いので、カードの並べ方などは Node で直接動かして 12 項目を確かめた。Claude in Chrome で手元の復習画面を通しで操作し、記録と「もう一度」の動きを確かめた。詳細は [`docs/verification-log.md`](./verification-log.md) の「復習カード（issue #45）」を参照。
+- **つまずいたこと**:
+  「確定しない」ようにわざと壊しても、テストが通った。テストでは全リクエストが同じ DB の接続を使うので、記録のあとに呼んだ一覧の API のログイン確認が確定していた。記録のすぐあとに取り消してから確かめる順番に直した（#37 と同じ落とし穴）。また、画面を操作して確かめたとき、「めくる」のボタンがそのまま「まだ」に入れ替わるため、ダブルクリックやスペースの 2 度押しで、裏を読む前に「まだ」が記録されるおそれに気づいた。ボタンを作り分け、めくった直後 0.4 秒は答えを受け付けないようにした。
 
