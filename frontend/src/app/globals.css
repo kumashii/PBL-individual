@@ -779,6 +779,12 @@ button.cue-time:focus-visible {
   color: var(--color-green-dark);
 }
 
+/* 英文と、その下の日本語訳（issue #52）を縦に並べる。 */
+.cue-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .cue-text {
   margin: 0;
   font-size: 1.05rem;
@@ -1342,6 +1348,22 @@ a.button-secondary {
   letter-spacing: 0;
   white-space: nowrap;
   color: #1480b3;
+}
+
+/* カタカナと日本語訳のスイッチを並べる。狭い幅では折り返す。 */
+.ai-switches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 一文ごとの日本語訳（issue #52）。英文の下に、少し小さく出す。 */
+.cue-translation {
+  margin: 2px 0 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: #5f5f5f;
+  overflow-wrap: anywhere;
 }
 
 .kana-status {

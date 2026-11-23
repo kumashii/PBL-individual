@@ -185,6 +185,30 @@ class CueKatakana(Base):
     )
 
 
+class CueTranslation(Base):
+    """字幕の 1 行の日本語訳（issue #52）。AI で一度作ったら保存し、次からは AI を呼ばない。"""
+
+    __tablename__ = "cue_translations"
+    __table_args__ = (
+        CheckConstraint("status IN ('ok', 'failed')", name="ck_cue_translations_status"),
+    )
+
+    cue_id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("subtitle_cues.id", name="fk_cue_translations_cue_id_subtitle_cues", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    # ok: text に訳がある / failed: AI の答えにこの行の訳が無かった（何度も頼まないよう残す）。
+    status: Mapped[str] = mapped_column(String(16))
+    # 列名 text が sqlalchemy.text を隠すため、このクラスでは sql_text を使う。
+    text: Mapped[str] = mapped_column(Text, server_default=sql_text("''"))
+    model: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=sql_text("now()"),
+    )
+
+
 class AiUsageDaily(Base):
     """AI を呼んだ回数の 1 日ごとの合計（FR-012）。Groq の無料枠は組織ごとなので、利用者ごとには分けない。"""
 
