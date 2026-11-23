@@ -512,6 +512,17 @@ a.button-secondary {
   margin: 0;
 }
 
+/* 変化形のときの「fail の過去形・過去分詞」。意味の一覧の見出しとして、意味より一段控えめにする。 */
+.word-popup-inflection {
+  margin: 0 0 0.25rem;
+  color: var(--color-muted);
+  font-size: 0.9rem;
+}
+
+.word-popup-inflection strong {
+  color: var(--color-text);
+}
+
 .word-popup-body {
   overflow-y: auto;
 }

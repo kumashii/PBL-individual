@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 import requests
 
 from app.config import get_settings
-from app.services import ejdict
+from app.services import ejdict, inflection
 
 logger = logging.getLogger("dictionary")
 
@@ -60,6 +60,9 @@ class DictionaryEntry:
     meanings: list[Meaning]
     # 英和辞書の日本語の意味。画面ではこちらを先に（あれば、こちらだけを）出す。
     japanese_meanings: list[str] = field(default_factory=list)
+    # 変化形を元の形で引いたとき（failed → fail）の、元の形と変化の名前（issue #43）。そのままの形で引けたら None。
+    base_form: str | None = None
+    inflection: str | None = None
 
 
 def normalize_word(raw: str) -> str:
@@ -84,6 +87,8 @@ def lookup(word: str) -> DictionaryEntry:
     - どちらか一方に載っていれば返す。英和辞書に載っていれば、英英辞書につながらなくても
       発音記号なしで返す（日本語の意味のほうが学習には大事なため）
     - world's や it's のように 's が付いた語は、辞書にないことが多い。どちらにも無ければ 's を外して引き直す
+    - 英和辞書にそのままの形で無い変化形（failed、friends）は、元の形（fail、friend）の日本語の意味を出す。
+      発音記号と英語の語釈は、押した語のまま英英辞書で引く（fail の発音は failed の発音ではないため）
     - 返す DictionaryEntry の word は、実際に引けた語にする（画面で何を調べた結果かがわかるようにするため）
     """
     candidates = [word]
@@ -95,6 +100,9 @@ def lookup(word: str) -> DictionaryEntry:
     unavailable: DictionaryUnavailable | None = None
     for candidate in candidates:
         japanese = ejdict.japanese_meanings(candidate)
+        inflected = None if japanese else inflection.lookup_base_form(candidate)
+        if inflected is not None:
+            japanese = inflected.meanings
         english: DictionaryEntry | None = None
         # 一度つながらなかったら、もう呼ばない。タイムアウトを 2 回待たせないため。
         if unavailable is None:
@@ -110,6 +118,8 @@ def lookup(word: str) -> DictionaryEntry:
                 pronunciation=english.pronunciation if english else None,
                 meanings=english.meanings if english else [],
                 japanese_meanings=japanese,
+                base_form=inflected.base_form if inflected else None,
+                inflection=inflected.inflection if inflected else None,
             )
     if unavailable is not None:
         raise unavailable

@@ -411,7 +411,7 @@
 
 - **日付**: 2026-11-23
 - **issue**: [#41](https://github.com/kumashii/PBL-individual/issues/41)
-- **プルリクエスト**: [#42](https://github.com/kumashii/PBL-individual/pull/42)
+- **プルリクエスト**: [#42](https://github.com/kumashii/PBL-individual/pull/42)（マージ済み、2026-11-23）
 - **何をしたか**:
   GitHub Actions の CI（`.github/workflows/ci.yml`）を足した。`dev` / `main` 向けの PR と `dev` への push で走る。バックエンドは PostgreSQL 16 をサービスコンテナで立てて `pytest` をすべて流し、フロントエンドは `npm ci` のあと型チェック（`tsc --noEmit`）とビルド（`next build`）を走らせる。本物の秘密は使わず、ビルドにはダミーのログイン設定を渡す。同じ PR に続けて push したら古い実行は止め、無料枠を無駄にしない。あわせて、ログイン画面と登録画面を `force-dynamic` にした。README・workflow-rules（0.10）・設計書（0.17）に CI のことを書いた。このファイルでは、PR #39 の節をマージ済みに直した。
 - **追加したファイル**:
@@ -425,3 +425,24 @@
   CI と同じ条件（まっさらな Python 3.12 のコンテナと、別に立てた PostgreSQL 16）で `pytest` を流し、`230 passed, 1 warning` を確かめた。Node 22 のまっさらなコンテナで `npm ci`、型チェック、ビルドが通ることを確かめた。PR #42 の CI でも `230 passed` と型チェック・ビルドの成功を確かめ、わざと壊したコミットでは両方のジョブが失敗し、戻すと通ることを確かめた。1 回の実行は 2 つのジョブを合わせて 2 分弱。詳細は `docs/verification-log.md` の「CI（issue #41）」を参照。
 - **つまずいたこと**:
   ダミーの設定でビルドすると、成功はするが、ログイン画面と登録画面でエラーのログが出た。Next.js がビルドのときに画面を前もって作ろうとし、ログイン中かを確かめる処理が Cookie を読もうとして、Neon Auth がそのときのエラーをログに出していた。動きに問題はないが、CI のログで本物のエラーと見分けにくくなるので、2 つの画面を毎回サーバーで描くと明示した。
+
+## 変化形の単語でも日本語の意味を出す（PR #44）
+
+- **日付**: 2026-11-23
+- **issue**: [#43](https://github.com/kumashii/PBL-individual/issues/43)
+- **プルリクエスト**: [#44](https://github.com/kumashii/PBL-individual/pull/44)
+- **何をしたか**:
+  英和辞書 EJDict にそのままの形で無い変化形（`failed`、`friends`、`working` など）を、語尾を外した元の形で引き直すようにした（`app/services/inflection.py`）。辞書 API の応答に `base_form`（元の形）と `inflection`（変化の名前）を足し、単語ポップアップに「**fail** の過去形・過去分詞」を出す。過去形・過去分詞では、「〜する」で終わる言い換えだけを「〜した」に変える。`-ed` / `-ing` では動詞の意味を前に出す。発音と英語の語釈は、押した語のまま引く。単語帳にも、画面と同じ形で保存する。見せ方と「〜した」に変える範囲は、オーナーと決めた。設計書（0.18）と README を更新した。検証ログには、PR #39 のマージ後に stg でログインを確かめた結果も書いた。このファイルでは、PR #42 の節をマージ済みに直した。
+- **追加したファイル**:
+  - `backend/app/services/inflection.py`、`backend/tests/test_inflection.py`
+- **変更したファイル**:
+  - `backend/app/services/dictionary.py`、`backend/app/services/ejdict.py`、`backend/app/schemas.py`、`backend/tests/test_dictionary.py`
+  - `frontend/src/components/WordPopup.tsx`、`frontend/src/lib/api.ts`、`frontend/src/lib/dictionary.ts`、`frontend/src/app/globals.css`
+  - `README.md`、`docs/design.md`、`docs/verification-log.md`、`docs/What_I_did.md`
+- **なぜ**:
+  EJDict は元の形（`fail`）は載せているが、規則どおりの変化形（`failed`）は載せていない。#34 の確認では、1 本の動画で 39 語の日本語が出ず、英語の説明だけになっていた（issue #43）。学習画面で一番よく触る部分なので、外部のサービスを使わずに直せる範囲で直した。「〜した」に変えるのを「〜する」だけにしたのは、ほかの動詞（行く → 行った、読む → 読んだ）は変わり方がばらばらで、機械的に変えると誤った日本語が出やすく、学習者に害が大きいため。
+- **どう確かめたか**:
+  型チェック（`tsc --noEmit`）と `pytest`（`267 passed, 1 warning`。変化形のテストを 37 件追加）が通ることを確認した。処理を 13 通りわざと壊し、どれもテストが失敗することを確かめた。#34 の動画で日本語が出なかった 39 語のうち、30 語で出るようになった。Claude in Chrome で手元の学習画面を操作し、`failed`・`worked`・`friends`・`running` のポップアップと、単語帳への保存を確かめた。オーナーも手元の画面で変化形の単語を押して確かめ、「〜した」と「〜る」が混ざる出方もこのままでよいとした。詳細は [`docs/verification-log.md`](./verification-log.md) の「変化形の単語の日本語の意味（issue #43）」を参照。
+- **つまずいたこと**:
+  最初は `died` が `dy`（ジスプロシウムの化学記号）になった。`-ied` を `-y` にする規則を、`-d` を外すだけの規則より先に試していたため。外すだけの候補を先にするように直した。また、`work` は名詞の意味が先に並ぶので、件数を絞ると `worked` に「仕事,労働」や「《複数形で》工場」と出た。〈U〉〈C〉の印だけでは名詞を見分けきれなかったので、意味の終わり方（日本語の動詞はう段の音で終わる）で動詞を見分け、前に出すようにした。わざと壊して確かめたとき、「母音も重なりとみなす」だけテストが通ったので、例の単語を替えた。
+

@@ -60,9 +60,13 @@ class FakeResponse:
 
 @pytest.fixture(autouse=True)
 def japanese(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[str]]:
-    """英和辞書の差し替え。既定は空（どの語も載っていない）で、英英辞書だけの動きを確かめる。"""
+    """英和辞書の差し替え。既定は空（どの語も載っていない）で、英英辞書だけの動きを確かめる。
+
+    変化形の引き直し（app.services.inflection）は all_meanings を使うので、そちらも同じ表に差し替える。
+    """
     table: dict[str, list[str]] = {}
     monkeypatch.setattr(ejdict, "japanese_meanings", lambda word: list(table.get(word, [])))
+    monkeypatch.setattr(ejdict, "all_meanings", lambda word: list(table.get(word, [])))
     return table
 
 
@@ -411,4 +415,87 @@ def test_get_dictionary_japanese_when_english_unavailable(client, fake_get, japa
         "pronunciation": None,
         "meanings": [],
         "japanese_meanings": ["こんにちは"],
+        "base_form": None,
+        "inflection": None,
     }
+
+
+# 変化形（issue #43）
+
+
+def test_lookup_inflected_word_uses_base_form_japanese(fake_get, japanese: dict[str, list[str]]) -> None:
+    japanese["fail"] = ["失敗する,しくじる"]
+    calls = fake_get(FakeResponse(404, {}))
+
+    entry = lookup("failed")
+
+    assert entry == DictionaryEntry(
+        word="failed",
+        pronunciation=None,
+        meanings=[],
+        japanese_meanings=["失敗した,しくじる"],
+        base_form="fail",
+        inflection="過去形・過去分詞",
+    )
+    # 発音と英語の語釈は、押した語のまま引く（fail の発音は failed の発音ではないため）。
+    assert [call["url"] for call in calls] == ["https://api.dictionaryapi.dev/api/v2/entries/en/failed"]
+
+
+def test_lookup_inflected_word_keeps_english_of_clicked_word(fake_get, japanese: dict[str, list[str]]) -> None:
+    japanese["friend"] = ["友人"]
+    fake_get(FakeResponse(200, HELLO_PAYLOAD))
+
+    entry = lookup("friends")
+
+    assert entry.word == "friends"
+    assert entry.pronunciation == "/həˈləʊ/"
+    assert entry.japanese_meanings == ["友人"]
+    assert (entry.base_form, entry.inflection) == ("friend", "複数形・3人称単数")
+
+
+def test_lookup_inflected_word_survives_english_outage(fake_get, japanese: dict[str, list[str]]) -> None:
+    japanese["work"] = ["働く"]
+    fake_get(requests.Timeout("slow"))
+
+    entry = lookup("working")
+
+    assert entry.japanese_meanings == ["働く"]
+    assert (entry.base_form, entry.inflection) == ("work", "-ing形")
+
+
+def test_lookup_word_in_dictionary_is_not_inflected(fake_get, japanese: dict[str, list[str]]) -> None:
+    # そのままの形で英和辞書に載っていれば、元の形では引き直さない（used は「使い古しの」などが載っている）。
+    japanese["used"] = ["使い古しの"]
+    japanese["use"] = ["使う"]
+    fake_get(FakeResponse(404, {}))
+
+    entry = lookup("used")
+
+    assert entry.japanese_meanings == ["使い古しの"]
+    assert entry.base_form is None
+    assert entry.inflection is None
+
+
+def test_lookup_inflected_word_without_base_form_is_not_found(fake_get) -> None:
+    fake_get(FakeResponse(404, {}))
+
+    with pytest.raises(WordNotFound):
+        lookup("qzxqzed")
+
+
+def test_get_dictionary_returns_base_form(client, fake_get, japanese: dict[str, list[str]]) -> None:
+    japanese["fail"] = ["失敗する"]
+    fake_get(FakeResponse(404, {}))
+
+    response = client.get("/api/dictionary", params={"word": "Failed,"})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "word": "failed",
+        "pronunciation": None,
+        "meanings": [],
+        "japanese_meanings": ["失敗した"],
+        "base_form": "fail",
+        "inflection": "過去形・過去分詞",
+    }
+

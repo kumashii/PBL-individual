@@ -59,6 +59,9 @@ class DictionaryEntryRead(BaseModel):
     pronunciation: str | None
     meanings: list[DictionaryMeaning]
     japanese_meanings: list[str]
+    # 変化形を元の形で引いたとき（failed → fail）だけ入る（issue #43）。
+    base_form: str | None = None
+    inflection: str | None = None
 
 
 class VocabularyItemCreate(BaseModel):
