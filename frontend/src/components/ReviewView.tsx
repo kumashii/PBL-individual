@@ -132,7 +132,7 @@ export function ReviewView() {
 
   if (loading || (deck === null && !error)) {
     return (
-      <section className="card">
+      <section className="card review-message">
         <h2>復習</h2>
         <p className="muted">読み込み中です。</p>
       </section>
@@ -141,7 +141,7 @@ export function ReviewView() {
 
   if (error) {
     return (
-      <section className="card">
+      <section className="card review-message">
         <h2>復習</h2>
         <p className="notice notice-error" role="alert">
           {error}
@@ -152,7 +152,7 @@ export function ReviewView() {
 
   if (deck !== null && deck.length === 0) {
     return (
-      <section className="card">
+      <section className="card review-message">
         <h2>復習</h2>
         <p className="muted">
           単語帳に単語を保存すると、ここで復習できます。 <Link href="/">トップで字幕を選ぶ</Link>
@@ -190,6 +190,17 @@ export function ReviewView() {
     <section className="review" aria-labelledby="review-title">
       <div className="review-status">
         <h2 id="review-title">復習</h2>
+        {/* どこまで進んだかを棒でも見せる（issue #48）。答え終えた枚数の割合。 */}
+        <div
+          className="review-progress"
+          role="progressbar"
+          aria-label="進み具合"
+          aria-valuemin={0}
+          aria-valuemax={deck.length}
+          aria-valuenow={index}
+        >
+          <div className="review-progress-bar" style={{ width: `${(index / deck.length) * 100}%` }} />
+        </div>
         <span className="muted" aria-live="polite">
           {index + 1} / {deck.length}
         </span>

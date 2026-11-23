@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
-import { AppHeader } from "@/components/AppHeader";
+import { AppShell } from "@/components/AppShell";
 import { VocabularyProvider } from "@/components/VocabularyProvider";
 
 import "./globals.css";
@@ -15,10 +15,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="ja">
       <body>
-        {/* ヘッダーは全画面で同じにする。保存済みの単語数を、どの画面からも見られるようにするため。 */}
+        {/* メニューは全画面で同じにする。保存済みの単語数を、どの画面からも見られるようにするため。 */}
         <VocabularyProvider>
-          <AppHeader />
-          {children}
+          <AppShell>{children}</AppShell>
         </VocabularyProvider>
       </body>
     </html>

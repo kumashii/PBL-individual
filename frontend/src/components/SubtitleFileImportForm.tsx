@@ -29,7 +29,7 @@ export function SubtitleFileImportForm({ disabled, busy, onImport }: Props) {
 
   return (
     <section className="card" aria-labelledby="file-import-title">
-      <h2 id="file-import-title">または、字幕ファイルを読み込む</h2>
+      <h2 id="file-import-title">字幕ファイルを読み込む</h2>
       <form ref={formRef} className="import-form" onSubmit={onSubmit} aria-busy={busy}>
         <label htmlFor="subtitle-file">字幕ファイル（.srt / .vtt、UTF-8、2MB まで）</label>
         <div className="import-row">

@@ -81,16 +81,19 @@ export function SourceImportPanel() {
 
   return (
     <>
-      <YoutubeImportForm
-        disabled={busy !== null}
-        busy={busy === "youtube"}
-        onImport={onImportYoutube}
-      />
-      <SubtitleFileImportForm
-        disabled={busy !== null}
-        busy={busy === "file"}
-        onImport={onImportFile}
-      />
+      {/* 広い画面では 2 つの取り込みを横に並べる（issue #48）。 */}
+      <div className="import-grid">
+        <YoutubeImportForm
+          disabled={busy !== null}
+          busy={busy === "youtube"}
+          onImport={onImportYoutube}
+        />
+        <SubtitleFileImportForm
+          disabled={busy !== null}
+          busy={busy === "file"}
+          onImport={onImportFile}
+        />
+      </div>
       {/* 結果の欄は常に置き、中身だけを変える。aria-live が中身の変化を読み上げるため。 */}
       <div className="notice-area" aria-live="polite">
         {notice ? (
