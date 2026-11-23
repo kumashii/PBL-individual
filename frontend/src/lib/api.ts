@@ -38,6 +38,10 @@ export type DictionaryEntry = {
   meanings: DictionaryMeaning[];
   /** 英和辞書（EJDict）の日本語の意味。区切りごとに 1 件。 */
   japanese_meanings: string[];
+  /** 変化形を元の形で引いたときの元の形（failed → fail）。そのままの形で引けたら null（issue #43）。 */
+  base_form: string | null;
+  /** そのときの変化の名前（「過去形・過去分詞」など）。 */
+  inflection: string | null;
 };
 
 export type VocabularyItem = {

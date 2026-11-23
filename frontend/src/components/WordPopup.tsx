@@ -72,6 +72,13 @@ export function WordPopup({ lookup, cueText, alreadySaved, saveState, onSave, on
             {lookup.message}
           </p>
         ) : null}
+        {lookup.status === "ready" && lookup.entry.japanese_meanings.length > 0 && lookup.entry.base_form ? (
+          // 変化形を元の形で引いたときは、何の意味を出しているかを先に示す（issue #43）。
+          // 元の形を太字にする。学習者が、辞書で引くときの形（fail）を覚えられるようにするため。
+          <p className="word-popup-inflection">
+            <strong>{lookup.entry.base_form}</strong> の{lookup.entry.inflection}
+          </p>
+        ) : null}
         {lookup.status === "ready" && lookup.entry.japanese_meanings.length > 0 ? (
           // 日本語の意味があれば、それだけを出す。英英の語釈は出さない（issue #34 でオーナーが決めた）。
           <ol className="japanese-meanings">
