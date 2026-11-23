@@ -36,6 +36,8 @@ PROTECTED = [
     ("GET", "/api/dictionary?word=hello", None),
     ("GET", f"/api/sources/{uuid.UUID(int=1)}/katakana", None),
     ("POST", f"/api/sources/{uuid.UUID(int=1)}/katakana", {"cue_ids": [str(uuid.UUID(int=2))]}),
+    ("GET", f"/api/sources/{uuid.UUID(int=1)}/translations", None),
+    ("POST", f"/api/sources/{uuid.UUID(int=1)}/translations", {"cue_ids": [str(uuid.UUID(int=2))]}),
     ("GET", "/api/ai/usage", None),
 ]
 

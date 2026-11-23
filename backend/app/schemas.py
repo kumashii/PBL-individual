@@ -136,6 +136,23 @@ class KatakanaGenerate(BaseModel):
     cue_ids: list[UUID] = Field(min_length=1)
 
 
+class TranslationLine(BaseModel):
+    cue_id: UUID
+    # ok: 訳がある / failed: AI の答えにこの行の訳が無く、作れなかった
+    status: Literal["ok", "failed"]
+    text: str
+
+
+class TranslationList(BaseModel):
+    items: list[TranslationLine]
+
+
+class TranslationGenerate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    cue_ids: list[UUID] = Field(min_length=1)
+
+
 class AiUsageRead(BaseModel):
     date: date_type
     used: int
