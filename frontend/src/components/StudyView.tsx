@@ -166,6 +166,10 @@ export function StudyView({ sourceId, targetCueId }: Props) {
   return (
     <>
       <div className="study-heading">
+        {/* 学習画面ではメニューを畳んで使うことが多いので、トップへの戻り道を見出しの横にも置く（issue #48）。 */}
+        <Link href="/" className="study-back">
+          ← トップに戻る
+        </Link>
         <span className={`badge badge-${loaded.source_type}`}>
           {loaded.source_type === "youtube" ? "YouTube" : "ファイル"}
         </span>

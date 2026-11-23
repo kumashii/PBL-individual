@@ -15,6 +15,8 @@ export function VocabularyList() {
   const { items, loading, error, refresh } = useVocabulary();
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  // 「まだ」には、一度も答えていない単語も含める（復習画面で次に出す単語と同じ数え方）。
+  const knownCount = items.filter((item) => item.review_status === "known").length;
 
   async function onDelete(item: VocabularyItem) {
     // 消した単語は戻せないので、押し間違いに備えて一度だけ確かめる。
@@ -37,8 +39,15 @@ export function VocabularyList() {
   }
 
   return (
-    <section className="card" aria-labelledby="vocabulary-title">
-      <h2 id="vocabulary-title">単語帳{loading ? "" : `（${items.length}語）`}</h2>
+    <section className="vocabulary" aria-labelledby="vocabulary-title">
+      <div className="vocabulary-summary">
+        <h2 id="vocabulary-title">単語帳{loading ? "" : `（${items.length}語）`}</h2>
+        {!loading && !error && items.length > 0 ? (
+          <span className="muted">
+            覚えた {knownCount} 語 ・ まだ {items.length - knownCount} 語
+          </span>
+        ) : null}
+      </div>
       {loading ? <p className="muted">読み込み中です。</p> : null}
       {error ? (
         <p className="notice notice-error" role="alert">
@@ -51,14 +60,14 @@ export function VocabularyList() {
         </p>
       ) : null}
       {!loading && !error && items.length === 0 ? (
-        <p className="muted">
+        <p className="card muted">
           まだ単語がありません。学習画面で字幕の単語を押し、「単語帳に保存」で追加できます。{" "}
           <Link href="/">トップで字幕を選ぶ</Link>
         </p>
       ) : null}
       <ul className="vocabulary-list">
         {items.map((item) => (
-          <li key={item.id} className="vocabulary-item">
+          <li key={item.id} className="card vocabulary-item">
             <div className="vocabulary-head">
               <span className="vocabulary-word">{item.word}</span>
               {/* 復習で「覚えた」にした単語だけに印を付ける（issue #45 でオーナーが決めた）。
