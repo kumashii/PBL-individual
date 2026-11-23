@@ -452,7 +452,7 @@
 - **issue**: [#45](https://github.com/kumashii/PBL-individual/issues/45)
 - **プルリクエスト**: [#47](https://github.com/kumashii/PBL-individual/pull/47)
 - **何をしたか**:
-  復習画面（`/review`）を足した（FR-006）。単語帳の単語を 1 枚ずつカードで出し、表は単語と出てきたセリフ（単語を目立たせる）、めくると発音と意味を出す。「覚えた」「まだ」を押すと `POST /api/vocabulary/{id}/review` で記録して次へ進み、最後に「◯ 枚中 ◯ 枚を覚えた」を出す。次に開いたときは「まだ」と未回答の単語から出す。マイグレーション 0005 で `vocabulary_items` に `review_status`（unknown / learning / known）と `last_reviewed_at` を足した。キーボード（スペースでめくる、← まだ、→ 覚えた）でも操作できる。ヘッダーに「復習」を足した。単語帳の画面では、「覚えた」単語に印を付けた（オーナーの判断）。「覚えた / まだ」を記録すること、間隔反復は入れないことは、オーナーと決めた。要件定義書（0.7）・設計書（0.19）・README を更新した。このファイルでは、PR #44 の節をマージ済みに直した。
+  復習画面（`/review`）を足した（FR-006）。単語帳の単語を 1 枚ずつカードで出し、表は単語と出てきたセリフ（単語を目立たせる）、めくると発音と意味を出す。「覚えた」「まだ」を押すと `POST /api/vocabulary/{id}/review` で記録して次へ進み、最後に「◯ 枚中 ◯ 枚を覚えた」を出す。次に開いたときは「まだ」と未回答の単語から出す。マイグレーション 0005 で `vocabulary_items` に `review_status`（unknown / learning / known）と `last_reviewed_at` を足した。キーボード（スペースでめくる、← まだ、→ 覚えた）でも操作できる。ヘッダーに「復習」を足した。単語帳の画面では、「覚えた」単語に印を付けた（オーナーの判断）。レビューを受けて、カードを押してもめくれるようにし、めくった直後の答えを受け付けない間はボタンを押せない見た目にし、1 枚答えるたびに単語帳の一覧を取り直すようにした。「覚えた / まだ」を記録すること、間隔反復は入れないことは、オーナーと決めた。要件定義書（0.7）・設計書（0.19）・README を更新した。このファイルでは、PR #44 の節をマージ済みに直した。
 - **追加したファイル**:
   - `backend/alembic/versions/0005_vocabulary_review_add_review_columns.py`
   - `frontend/src/app/review/page.tsx`、`frontend/src/components/ReviewView.tsx`、`frontend/src/lib/review.ts`

@@ -769,6 +769,14 @@ a.button-secondary {
   border-color: var(--color-blue);
 }
 
+.review-card-front {
+  cursor: pointer;
+}
+
+.review-card-front:hover {
+  border-color: var(--color-blue-soft);
+}
+
 .review-word {
   margin: 0;
   font-size: 2rem;

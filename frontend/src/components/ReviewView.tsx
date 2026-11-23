@@ -12,7 +12,8 @@ type Tally = { known: number; learning: number };
 const EMPTY_TALLY: Tally = { known: 0, learning: 0 };
 
 // めくった直後のこの間は、答えを受け付けない。「めくる」のダブルクリックやスペースの 2 度押しで、
-// 裏を読む前に「まだ」「覚えた」が記録されてしまうのを防ぐため。
+// 裏を読む前に「まだ」「覚えた」が記録されてしまうのを防ぐため。その間はボタンも押せない見た目にする
+// （押せそうに見えるのに反応しないと、壊れていると感じるため。PR #47 のレビュー）。
 const ANSWER_DELAY_MS = 400;
 
 /**
@@ -29,11 +30,26 @@ export function ReviewView() {
   const [tally, setTally] = useState<Tally>(EMPTY_TALLY);
   const [answering, setAnswering] = useState(false);
   const [answerError, setAnswerError] = useState<string | null>(null);
-  const flippedAtRef = useRef(0);
+  // めくってから ANSWER_DELAY_MS たったら true。それまでは「まだ」「覚えた」を受け付けない。
+  const [answerReady, setAnswerReady] = useState(false);
+  const readyTimerRef = useRef<number | null>(null);
 
   const flip = useCallback(() => {
-    flippedAtRef.current = Date.now();
     setFlipped(true);
+    setAnswerReady(false);
+    if (readyTimerRef.current !== null) {
+      window.clearTimeout(readyTimerRef.current);
+    }
+    readyTimerRef.current = window.setTimeout(() => setAnswerReady(true), ANSWER_DELAY_MS);
+  }, []);
+
+  // 画面を離れたら、待っている合図を止める（離れたあとに state を書き換えないため）。
+  useEffect(() => {
+    return () => {
+      if (readyTimerRef.current !== null) {
+        window.clearTimeout(readyTimerRef.current);
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -53,7 +69,7 @@ export function ReviewView() {
 
   const answer = useCallback(
     async (result: ReviewResult) => {
-      if (card === null || answering || Date.now() - flippedAtRef.current < ANSWER_DELAY_MS) {
+      if (card === null || answering || !answerReady) {
         return;
       }
       setAnswering(true);
@@ -62,6 +78,10 @@ export function ReviewView() {
         await reviewVocabularyItem(card.id, result);
         setTally((current) => ({ ...current, [result]: current[result] + 1 }));
         goNext();
+        // 1 枚答えるたびに単語帳の一覧を取り直す。途中で単語帳の画面に移っても「覚えた」の印がそろうようにするため
+        // （最後だけ取り直していたら、途中でやめたときに古いままだった。PR #47 のレビュー）。
+        // 並べたカードは変えないので、復習の順番には影響しない。
+        void refresh();
       } catch (caught: unknown) {
         if (caught instanceof ApiError && caught.status === 404) {
           // ほかの画面で単語帳から消していた。数えずに次へ進む。
@@ -73,15 +93,8 @@ export function ReviewView() {
         setAnswering(false);
       }
     },
-    [answering, card, goNext],
+    [answerReady, answering, card, goNext, refresh],
   );
-
-  // 最後まで答えたら、単語帳の一覧を取り直す。ヘッダーや単語帳の画面にも「覚えた / まだ」を反映するため。
-  useEffect(() => {
-    if (finished) {
-      void refresh();
-    }
-  }, [finished, refresh]);
 
   async function restart() {
     await refresh();
@@ -185,7 +198,12 @@ export function ReviewView() {
         <p className="hint">全部「覚えた」になっているので、全部の単語から出しています。</p>
       ) : null}
 
-      <div className={`card review-card${flipped ? " review-card-flipped" : ""}`}>
+      {/* めくる前はカードを押してもめくれる（issue #45 の画面案、PR #47 のレビュー）。キーボードでは
+          「めくる」のボタンかスペースを使うので、カード自体はボタンにしない（読み上げで同じ操作が 2 つ並ばないように）。 */}
+      <div
+        className={`card review-card${flipped ? " review-card-flipped" : " review-card-front"}`}
+        onClick={flipped ? undefined : flip}
+      >
         <p className="review-word">{card.word}</p>
         {card.source_sentence ? (
           <p className="review-sentence">
@@ -219,11 +237,11 @@ export function ReviewView() {
               type="button"
               className="button-secondary"
               onClick={() => void answer("learning")}
-              disabled={answering}
+              disabled={answering || !answerReady}
             >
               まだ
             </button>
-            <button key="known" type="button" className="button-primary" onClick={() => void answer("known")} disabled={answering}>
+            <button key="known" type="button" className="button-primary" onClick={() => void answer("known")} disabled={answering || !answerReady}>
               覚えた
             </button>
           </>
