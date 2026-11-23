@@ -121,7 +121,7 @@ curl -fsS http://localhost:8000/api/sources/{source_id}
 curl -fsS 'http://localhost:8000/api/dictionary?word=hello'
 ```
 
-`{"word":"hello","pronunciation":"/həˈləʊ/","meanings":[{"part_of_speech":"noun","definitions":[...]}, ...],"japanese_meanings":["(電話の応答で)もしもし;...", ...]}` を返します。日本語の意味（`japanese_meanings`）は同梱の英和辞書 EJDict から、発音記号と英語の語釈（`meanings`）は無料の Free Dictionary API をバックエンドから呼んで取ります（どちらも登録不要）。どちらの辞書にもない語は HTTP 404 `WORD_NOT_FOUND`、英字でない語は HTTP 400 `INVALID_REQUEST`、英和辞書にない語で Free Dictionary API につながらないときは HTTP 502 `EXTERNAL_API_ERROR` です。
+`{"word":"hello","pronunciation":"/həˈləʊ/","meanings":[{"part_of_speech":"noun","definitions":[...]}, ...],"japanese_meanings":["(電話の応答で)もしもし;...", ...],"base_form":null,"inflection":null}` を返します。`failed` や `friends` のような変化形が英和辞書に無いときは、元の形（`fail`）の日本語の意味を返し、`base_form` に元の形、`inflection` に変化の名前（`過去形・過去分詞` など）を入れます。日本語の意味（`japanese_meanings`）は同梱の英和辞書 EJDict から、発音記号と英語の語釈（`meanings`）は無料の Free Dictionary API をバックエンドから呼んで取ります（どちらも登録不要）。どちらの辞書にもない語は HTTP 404 `WORD_NOT_FOUND`、英字でない語は HTTP 400 `INVALID_REQUEST`、英和辞書にない語で Free Dictionary API につながらないときは HTTP 502 `EXTERNAL_API_ERROR` です。
 
 単語帳（API）:
 
