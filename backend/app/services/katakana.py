@@ -30,17 +30,22 @@ logger = logging.getLogger("katakana")
 MAX_BATCH = 20
 
 # 2026-11-23 に実際の字幕で試し、例と決まりを足すと「メイカ」「フェイウド」「ラニン」のようにつながりが出るようになった。
+# 20 行で試すと、後ろの行ほど辞書の読みに戻り、例の "don't know" につられて "Don't be" を「ドンノウ」とする誤りも出たので、
+# その例を外し、よく出る組み合わせと「全部の行に当てはめる」を足した（20 行とも本文に合い、約 2,100 トークン）。
+# 考える量を medium にすると、JSON の形を崩して返すことがあったので low のままにする。
 SYSTEM_PROMPT = """You write Japanese katakana readings of English subtitle lines, showing how a native speaker ACTUALLY pronounces them in casual, connected speech. This is for Japanese learners, so do NOT write dictionary-style word-by-word katakana.
 
 Apply these connected-speech rules:
 - Linking: a final consonant joins the next vowel. "make a" -> メイカ, "an apple" -> アナポー, "when it" -> ウェニッ
 - Flap t/d between vowels: "get up" -> ゲラッ, "a lot of" -> アララ, "water" -> ワラー
-- Reductions: "and" -> アン/ン, "to" -> タ/ドゥ, "you" -> ヤ/ユ, "going to" -> ガナ, "want to" -> ワナ, "don't know" -> ドンノウ
+- Reductions: "and" -> アン/ン, "to" -> タ/ドゥ, "you" -> ヤ/ユ, "going to" -> ガナ, "want to" -> ワナ, "let me" -> レミ, "give me" -> ギミ
 - Final stops are barely released: "kept" -> ケプ, "stopped" -> スタップ, "good" -> グッ
 - -ed endings: /t/ after voiceless, /d/ after voiced, /id/ only after t or d: "failed" -> フェイウド, "worked" -> ワークト, "wanted" -> ワニッド
 - Dark L at the end of a syllable sounds like ウ: "small" -> スモーウ, "feel" -> フィーウ
 - -ing is often ン: "running" -> ラニン, "going" -> ゴウイン
 - Th is ザ/ズ or サ/ス: "that's" -> ザッツ, "think" -> スィンク
+
+Apply the rules to EVERY line, including the last ones. Common pairs: "get out" -> ゲラウ, "put it" -> プリッ, "a lot of" -> アララ, "did you" -> ディジュ, "what are you" -> ワラユ.
 
 Split each line into short chunks that are said in one breath, usually 1 to 4 words. Copy each chunk's text EXACTLY from the line, in order, without changing letters, case or punctuation. Inside a chunk, write the katakana as it is heard. Use only katakana, the long mark ー and spaces in the reading; no punctuation, letters or parentheses.
 
