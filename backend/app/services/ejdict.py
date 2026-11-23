@@ -25,13 +25,18 @@ _SAME_AS = re.compile(r"^=\s*(.+)$")
 
 def japanese_meanings(word: str) -> list[str]:
     """整形済みの単語の日本語の意味を、区切り（" / "）ごとに返す。載っていなければ空のリスト。"""
+    return all_meanings(word)[:MAX_MEANINGS]
+
+
+def all_meanings(word: str) -> list[str]:
+    """件数を絞らずに返す。変化形で引くときに、並べ替えてから絞るため（app.services.inflection）。"""
     meanings: list[str] = []
     for raw in _entries().get(word, []):
         for part in raw.split(" / "):
             text = _readable(part)
             if text and text not in meanings:
                 meanings.append(text)
-    return meanings[:MAX_MEANINGS]
+    return meanings
 
 
 def _readable(part: str) -> str:
