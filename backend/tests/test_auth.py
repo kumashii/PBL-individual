@@ -32,6 +32,7 @@ PROTECTED = [
     ("GET", "/api/vocabulary", None),
     ("POST", "/api/vocabulary", {"word": "hello"}),
     ("DELETE", f"/api/vocabulary/{uuid.UUID(int=1)}", None),
+    ("POST", f"/api/vocabulary/{uuid.UUID(int=1)}/review", {"result": "known"}),
     ("GET", "/api/dictionary?word=hello", None),
 ]
 
@@ -259,12 +260,17 @@ def test_vocabulary_of_other_user_is_hidden(
 
     listed = client.get("/api/vocabulary").json()
     deleted = client.delete(f"/api/vocabulary/{theirs.id}")
+    reviewed = client.post(f"/api/vocabulary/{theirs.id}/review", json={"result": "known"})
 
     assert listed == {"items": []}
     assert deleted.status_code == 404
     assert deleted.json()["error"]["code"] == "NOT_FOUND"
-    # 消されていない
-    assert db_session.get(VocabularyItem, theirs.id) is not None
+    assert reviewed.status_code == 404
+    assert reviewed.json()["error"]["code"] == "NOT_FOUND"
+    # 消されていない。復習の答えも書き換わっていない
+    db_session.refresh(theirs)
+    assert theirs.review_status == "unknown"
+    assert theirs.last_reviewed_at is None
 
 
 def test_cannot_save_with_other_users_cue(client: TestClient, db_session: Session, other_user: User) -> None:

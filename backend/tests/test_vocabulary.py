@@ -333,3 +333,87 @@ def test_save_item_rejects_invalid_word(db_session: Session, user: User) -> None
 
 def test_delete_item_returns_false_when_missing(db_session: Session, user: User) -> None:
     assert vocabulary.delete_item(db_session, user.id, uuid.uuid4()) is False
+
+
+# POST /api/vocabulary/{id}/review（復習カード、issue #45）
+
+
+def test_new_vocabulary_item_is_not_reviewed_yet(client: TestClient, source_with_cues: Source) -> None:
+    body = client.post("/api/vocabulary", json=_payload(source_with_cues)).json()
+
+    assert body["review_status"] == "unknown"
+    assert body["last_reviewed_at"] is None
+
+
+@pytest.mark.parametrize("result", ["known", "learning"])
+def test_review_vocabulary_item_records_result(
+    client: TestClient, db_session: Session, source_with_cues: Source, result: str
+) -> None:
+    item_id = client.post("/api/vocabulary", json=_payload(source_with_cues)).json()["id"]
+
+    response = client.post(f"/api/vocabulary/{item_id}/review", json={"result": result})
+
+    # 本番ではリクエストの終わりにセッションを閉じ、確定していない書き込みは消える。次のリクエストより前に取り消して、
+    # 確定した分だけが残ることを確かめる（テストでは次のリクエストのログイン確認が commit するため、その前に見る）。
+    db_session.rollback()
+    saved = db_session.get(VocabularyItem, uuid.UUID(item_id))
+    assert saved is not None and saved.review_status == result
+
+    assert response.status_code == 200
+    assert response.json()["id"] == item_id
+    assert response.json()["review_status"] == result
+    assert response.json()["last_reviewed_at"]
+    # 一覧にも出る。復習画面は、次に開いたとき一覧の値で「まだ」の単語から出す
+    listed = client.get("/api/vocabulary").json()["items"][0]
+    assert listed["review_status"] == result
+
+
+def test_review_vocabulary_item_overwrites_previous_answer(client: TestClient, source_with_cues: Source) -> None:
+    item_id = client.post("/api/vocabulary", json=_payload(source_with_cues)).json()["id"]
+    first = client.post(f"/api/vocabulary/{item_id}/review", json={"result": "learning"}).json()
+
+    second = client.post(f"/api/vocabulary/{item_id}/review", json={"result": "known"}).json()
+
+    assert second["review_status"] == "known"
+    assert second["last_reviewed_at"] >= first["last_reviewed_at"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{"result": "unknown"}, {"result": "remembered"}, {}, {"result": "known", "extra": 1}],
+)
+def test_review_vocabulary_item_rejects_invalid_result(
+    client: TestClient, db_session: Session, source_with_cues: Source, body: dict[str, object]
+) -> None:
+    item_id = client.post("/api/vocabulary", json=_payload(source_with_cues)).json()["id"]
+
+    response = client.post(f"/api/vocabulary/{item_id}/review", json=body)
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "INVALID_REQUEST"
+    saved = db_session.get(VocabularyItem, uuid.UUID(item_id))
+    assert saved is not None and saved.review_status == "unknown"
+
+
+def test_review_vocabulary_item_not_found(client: TestClient) -> None:
+    response = client.post(f"/api/vocabulary/{uuid.uuid4()}/review", json={"result": "known"})
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "NOT_FOUND"
+
+
+def test_review_status_is_limited_by_database(db_session: Session, user: User) -> None:
+    db_session.add(VocabularyItem(user_id=user.id, word="hello", review_status="remembered"))
+
+    with pytest.raises(IntegrityError):
+        db_session.flush()
+
+
+def test_record_review_returns_none_for_other_users_item(db_session: Session, user: User, other_user: User) -> None:
+    theirs = VocabularyItem(user_id=other_user.id, word="secret")
+    db_session.add(theirs)
+    db_session.flush()
+
+    assert vocabulary.record_review(db_session, user.id, theirs.id, "known") is None
+    assert theirs.review_status == "unknown"
+

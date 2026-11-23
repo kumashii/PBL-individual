@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -85,6 +86,17 @@ class VocabularyItemRead(BaseModel):
     source_id: UUID | None
     cue_id: UUID | None
     created_at: datetime
+    # 復習カードの結果（issue #45）。unknown（まだ答えていない）/ learning（まだ）/ known（覚えた）。
+    review_status: Literal["unknown", "learning", "known"]
+    last_reviewed_at: datetime | None
+
+
+class VocabularyReviewCreate(BaseModel):
+    # 知らない項目は弾く。打ち間違えた項目名を黙って無視しないため。
+    model_config = ConfigDict(extra="forbid")
+
+    # 答えは「覚えた」（known）か「まだ」（learning）だけ。unknown には戻せない。
+    result: Literal["known", "learning"]
 
 
 class VocabularyList(BaseModel):
