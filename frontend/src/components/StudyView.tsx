@@ -9,14 +9,25 @@ import { WordPopup, type SaveState, type WordLookup } from "@/components/WordPop
 import { YoutubePlayer, type YoutubePlayerHandle } from "@/components/YoutubePlayer";
 import {
   ApiError,
+  generateKatakana,
+  getAiUsage,
   getSource,
+  listKatakana,
   lookupWord,
   saveVocabularyItem,
+  type AiUsage,
+  type KatakanaLine,
   type SourceDetail,
   type SubtitleCue,
 } from "@/lib/api";
 import { findCurrentCueIndex } from "@/lib/cues";
 import { formatDefinition, normalizeClickedWord } from "@/lib/dictionary";
+import { KATAKANA_BATCH_SIZE, orderFrom } from "@/lib/katakana";
+
+// カタカナのオン・オフをブラウザに覚えさせる（issue #49）。オフのときは AI を呼ばない。
+const KATAKANA_STORAGE_KEY = "katakana-on";
+// Groq の 1 分の上限に当たったときに待つ時間。1 分の上限（8,000 トークン）は 20 行で 1 分に 2 回ほど（2026-11-23 の試し）。
+const RATE_LIMIT_WAIT_MS = 15_000;
 
 type LoadState =
   | { status: "loading" }
@@ -68,6 +79,117 @@ export function StudyView({ sourceId, targetCueId }: Props) {
     () => (source !== null && videoId !== null ? findCurrentCueIndex(source.cues, positionMs) : null),
     [source, videoId, positionMs],
   );
+
+  // ---- カタカナの読み（issue #49） ----
+  const [kanaOn, setKanaOn] = useState(false);
+  const [readings, setReadings] = useState<Map<string, KatakanaLine>>(() => new Map());
+  const [pendingIds, setPendingIds] = useState<Set<string>>(() => new Set());
+  const [kanaNotice, setKanaNotice] = useState<string | null>(null);
+  const [aiUsage, setAiUsage] = useState<AiUsage | null>(null);
+  // 読みを頼む順番を決めるときの今の行。頼む流れを今の行が変わるたびにやり直さないよう、ref で持つ。
+  const currentIndexRef = useRef(currentIndex);
+  currentIndexRef.current = currentIndex;
+
+  // 覚えたオン・オフは、画面を出したあとに読む（サーバーで作る最初の画面と食い違わないようにするため）。
+  useEffect(() => {
+    try {
+      setKanaOn(window.localStorage.getItem(KATAKANA_STORAGE_KEY) === "1");
+    } catch {
+      // 読めないときはオフのまま。
+    }
+  }, []);
+
+  function onToggleKana() {
+    const next = !kanaOn;
+    setKanaOn(next);
+    try {
+      window.localStorage.setItem(KATAKANA_STORAGE_KEY, next ? "1" : "0");
+    } catch {
+      // 覚えられなくても、今の画面での切り替えはできる。
+    }
+  }
+
+  const refreshAiUsage = useCallback(() => {
+    getAiUsage()
+      .then(setAiUsage)
+      .catch(() => {
+        // 回数が読めなくても、読みは出せる。表示だけ省く。
+      });
+  }, []);
+
+  // オンのとき: 保存済みの読みを読み、まだ無い行を今の行から 20 行ずつ頼む。オフにしたら途中で止める。
+  useEffect(() => {
+    if (!kanaOn || source === null) {
+      return;
+    }
+    let cancelled = false;
+    const cues = source.cues;
+    async function run() {
+      setKanaNotice(null);
+      let saved: Map<string, KatakanaLine>;
+      try {
+        const items = await listKatakana(sourceId);
+        saved = new Map(items.map((item) => [item.cue_id, item]));
+      } catch (error: unknown) {
+        if (!cancelled) {
+          setKanaNotice(describeKanaError(error));
+        }
+        return;
+      }
+      if (cancelled) {
+        return;
+      }
+      setReadings(saved);
+      refreshAiUsage();
+      const missing = orderFrom(cues, currentIndexRef.current).filter((cue) => !saved.has(cue.id));
+      let index = 0;
+      while (index < missing.length && !cancelled) {
+        const batch = missing.slice(index, index + KATAKANA_BATCH_SIZE);
+        setPendingIds(new Set(batch.map((cue) => cue.id)));
+        try {
+          const items = await generateKatakana(
+            sourceId,
+            batch.map((cue) => cue.id),
+          );
+          if (cancelled) {
+            return;
+          }
+          setReadings((current) => {
+            const next = new Map(current);
+            for (const item of items) {
+              next.set(item.cue_id, item);
+            }
+            return next;
+          });
+          index += KATAKANA_BATCH_SIZE;
+          refreshAiUsage();
+        } catch (error: unknown) {
+          if (cancelled) {
+            return;
+          }
+          if (error instanceof ApiError && error.code === "AI_RATE_LIMITED") {
+            // 1 分の上限。少し待って同じ行を頼み直す。
+            setKanaNotice("AI が混み合っているので、少し待ってから続きの読みを作ります。");
+            await new Promise((resolve) => window.setTimeout(resolve, RATE_LIMIT_WAIT_MS));
+            if (!cancelled) {
+              setKanaNotice(null);
+            }
+            continue;
+          }
+          setKanaNotice(describeKanaError(error));
+          break;
+        }
+      }
+      if (!cancelled) {
+        setPendingIds(new Set());
+      }
+    }
+    void run();
+    return () => {
+      cancelled = true;
+      setPendingIds(new Set());
+    };
+  }, [kanaOn, source, sourceId, refreshAiUsage]);
 
   const onSeek = useCallback((cue: SubtitleCue) => {
     playerRef.current?.seekTo(cue.start_ms);
@@ -180,7 +302,26 @@ export function StudyView({ sourceId, targetCueId }: Props) {
           <YoutubePlayer ref={playerRef} videoId={videoId} onTimeChange={setPositionMs} />
         ) : null}
         <section className="card cue-panel" aria-labelledby="cue-list-title">
-          <h2 id="cue-list-title">字幕（{loaded.cues.length}行）</h2>
+          <div className="cue-panel-head">
+            <h2 id="cue-list-title">字幕（{loaded.cues.length}行）</h2>
+            <button type="button" className="kana-switch" role="switch" aria-checked={kanaOn} onClick={onToggleKana}>
+              <span className="kana-switch-track" aria-hidden="true">
+                <span className="kana-switch-knob" />
+              </span>
+              カタカナ
+            </button>
+          </div>
+          {kanaOn ? (
+            <p className="kana-note">
+              AI が作った、ネイティブの話し方に近い読みの目安です。ときどき誤りが混ざります。
+              {aiUsage ? `　今日の AI 使用: ${aiUsage.used} / ${aiUsage.limit} 回` : null}
+            </p>
+          ) : null}
+          {kanaOn && kanaNotice ? (
+            <p className="notice notice-error" role="alert">
+              {kanaNotice}
+            </p>
+          ) : null}
           <p className="hint">
             {videoId !== null
               ? "行を押すと、そのセリフから再生します。単語を押すと、意味が出ます。"
@@ -192,6 +333,9 @@ export function StudyView({ sourceId, targetCueId }: Props) {
             targetIndex={targetIndex !== null && targetIndex >= 0 ? targetIndex : null}
             onSeek={videoId !== null ? onSeek : undefined}
             onWordClick={onWordClick}
+            showKana={kanaOn}
+            readings={readings}
+            pendingIds={pendingIds}
           />
         </section>
       </div>
@@ -207,6 +351,19 @@ export function StudyView({ sourceId, targetCueId }: Props) {
       ) : null}
     </>
   );
+}
+
+function describeKanaError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === "AI_QUOTA_EXCEEDED" || error.code === "EXTERNAL_API_ERROR") {
+      // バックエンドの文（上限に達した・つながらない）をそのまま出す。
+      return error.message;
+    }
+    if (error.code === "NETWORK_ERROR") {
+      return "サーバーに接続できませんでした。カタカナの読みを作れません。";
+    }
+  }
+  return "カタカナの読みを作れませんでした。時間をおいて、もう一度オンにしてください。";
 }
 
 function describeLoadError(error: unknown): string {

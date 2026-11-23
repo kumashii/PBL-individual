@@ -1251,3 +1251,102 @@ a.button-secondary {
   font-weight: 700;
 }
 
+
+/* ---- 字幕のカタカナの読み（issue #49） ---- */
+
+.cue-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cue-panel-head h2 {
+  margin: 0;
+}
+
+.kana-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 6px 12px 6px 6px;
+  font: inherit;
+  font-weight: 800;
+  color: #4b4b4b;
+  background: var(--color-bg);
+  border: 2px solid var(--color-border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.kana-switch:focus-visible {
+  outline: 3px solid var(--color-blue);
+  outline-offset: 2px;
+}
+
+.kana-switch-track {
+  position: relative;
+  display: inline-block;
+  width: 40px;
+  height: 24px;
+  border-radius: 999px;
+  background: #cfcfcf;
+  transition: background 0.15s ease;
+}
+
+.kana-switch-knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #ffffff;
+  transition: left 0.15s ease;
+}
+
+.kana-switch[aria-checked="true"] .kana-switch-track {
+  background: var(--color-green);
+}
+
+.kana-switch[aria-checked="true"] .kana-switch-knob {
+  left: 19px;
+}
+
+/* AI の読みは目安であることを、オンのときだけ一言出す。 */
+.kana-note {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 0.8rem;
+  color: #6b5300;
+  background: #fff8e1;
+}
+
+/* 読みを振ると上に文字が乗るので、行の間を広げて重ならないようにする。 */
+.cue-list.has-kana .cue-text {
+  line-height: 2.4;
+}
+
+.kana-chunk {
+  ruby-position: over;
+  /* 読みをまとまりの幅いっぱいに 1 文字ずつ広げず、真ん中に寄せる（広げると「ハ ー ド」のように読みにくい）。 */
+  ruby-align: center;
+}
+
+.kana-chunk rt {
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  white-space: nowrap;
+  color: #1480b3;
+}
+
+.kana-status {
+  display: block;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: #8a8a8a;
+}

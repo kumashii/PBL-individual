@@ -2,8 +2,9 @@
 
 import { useEffect, useRef } from "react";
 
-import type { SubtitleCue } from "@/lib/api";
+import type { KatakanaLine, SubtitleCue } from "@/lib/api";
 import { formatCueTime, isLookupWord, splitCueText } from "@/lib/cues";
+import { splitByChunks } from "@/lib/katakana";
 
 type Props = {
   cues: SubtitleCue[];
@@ -15,9 +16,24 @@ type Props = {
   onSeek?: (cue: SubtitleCue) => void;
   /** 単語を押したときに呼ぶ。 */
   onWordClick: (word: string, cue: SubtitleCue) => void;
+  /** カタカナの読みを振るか（issue #49）。 */
+  showKana?: boolean;
+  /** 行ごとの読み（cue_id → 読み）。まだ無い行は入っていない。 */
+  readings?: Map<string, KatakanaLine>;
+  /** 読みを作っている途中の行の cue_id。 */
+  pendingIds?: Set<string>;
 };
 
-export function CueList({ cues, currentIndex, targetIndex = null, onSeek, onWordClick }: Props) {
+export function CueList({
+  cues,
+  currentIndex,
+  targetIndex = null,
+  onSeek,
+  onWordClick,
+  showKana = false,
+  readings,
+  pendingIds,
+}: Props) {
   const listRef = useRef<HTMLOListElement>(null);
 
   useEffect(() => {
@@ -38,10 +54,11 @@ export function CueList({ cues, currentIndex, targetIndex = null, onSeek, onWord
   }
 
   return (
-    <ol className="cue-list" ref={listRef}>
+    <ol className={`cue-list${showKana ? " has-kana" : ""}`} ref={listRef}>
       {cues.map((cue, index) => {
         const isCurrent = index === currentIndex;
         const time = formatCueTime(cue.start_ms);
+        const reading = readings?.get(cue.id);
         return (
           <li
             key={cue.id}
@@ -59,29 +76,51 @@ export function CueList({ cues, currentIndex, targetIndex = null, onSeek, onWord
               <span className="cue-time">{time}</span>
             )}
             <p className="cue-text">
-              {splitCueText(cue.text).map((token, tokenIndex) =>
-                token.isWord && isLookupWord(token.text) ? (
-                  <button
-                    key={tokenIndex}
-                    type="button"
-                    className="word"
-                    onClick={(event) => {
-                      // 行の click（その位置へ移動）まで伝えない。意味を見たいだけで、再生位置は変えたくないため。
-                      event.stopPropagation();
-                      onWordClick(token.text, cue);
-                    }}
-                  >
-                    {token.text}
-                  </button>
-                ) : (
-                  token.text
-                ),
-              )}
+              {showKana && reading?.status === "ok"
+                ? // 読みのまとまりごとに <ruby> で上に振る。まとまりの中の単語も、これまでどおり押せるボタンにする。
+                  splitByChunks(cue.text, reading.chunks).map((segment, segmentIndex) =>
+                    segment.kana ? (
+                      <ruby key={segmentIndex} className="kana-chunk">
+                        {renderWords(segment.text, cue, onWordClick)}
+                        <rt>{segment.kana}</rt>
+                      </ruby>
+                    ) : (
+                      <span key={segmentIndex}>{renderWords(segment.text, cue, onWordClick)}</span>
+                    ),
+                  )
+                : renderWords(cue.text, cue, onWordClick)}
+              {showKana && reading === undefined && pendingIds?.has(cue.id) ? (
+                <span className="kana-status">読みを作っています…</span>
+              ) : null}
+              {showKana && reading?.status === "failed" ? (
+                <span className="kana-status">この行の読みは作れませんでした</span>
+              ) : null}
             </p>
           </li>
         );
       })}
     </ol>
+  );
+}
+
+function renderWords(text: string, cue: SubtitleCue, onWordClick: (word: string, cue: SubtitleCue) => void) {
+  return splitCueText(text).map((token, tokenIndex) =>
+    token.isWord && isLookupWord(token.text) ? (
+      <button
+        key={tokenIndex}
+        type="button"
+        className="word"
+        onClick={(event) => {
+          // 行の click（その位置へ移動）まで伝えない。意味を見たいだけで、再生位置は変えたくないため。
+          event.stopPropagation();
+          onWordClick(token.text, cue);
+        }}
+      >
+        {token.text}
+      </button>
+    ) : (
+      token.text
+    ),
   );
 }
 
