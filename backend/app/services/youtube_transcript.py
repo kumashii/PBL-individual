@@ -53,6 +53,7 @@ MESSAGE_GENERIC = (
     "YouTube から字幕を取得できませんでした。時間をおいて試すか、字幕ファイルを読み込んでください。"
 )
 MESSAGE_NO_ENGLISH = "この動画には英語の字幕がありません。"
+MESSAGE_NO_TRANSCRIPT = "この動画には字幕がありません。字幕ファイルを読み込んでください。"
 MESSAGE_NOT_FOUND = "動画が見つかりません。URL が正しいか、動画が公開されているか確認してください。"
 MESSAGE_RESTRICTED = "この動画は再生の制限があるため、字幕を取得できません。"
 MESSAGE_BLOCKED = (
@@ -192,7 +193,7 @@ def _fetch_with_supadata(video_id: str) -> list[ParsedCue]:
 
 
 _SUPADATA_MESSAGES: dict[str, str] = {
-    "no_transcript": MESSAGE_NO_ENGLISH,
+    "no_transcript": MESSAGE_NO_TRANSCRIPT,
     "not_found": MESSAGE_NOT_FOUND,
     "restricted": MESSAGE_RESTRICTED,
     "quota": MESSAGE_QUOTA,

@@ -419,10 +419,11 @@ Response: HTTP 201
 | 英語の字幕が無い | この動画には英語の字幕がありません。 |
 | 年齢制限・再生制限 | この動画は再生の制限があるため、字幕を取得できません。 |
 | YouTube に止められ、Supadata のキーが無い | YouTube への接続が一時的に制限されています。時間をおいて試すか、字幕ファイルを読み込んでください。 |
+| Supadata で、字幕がまったく無い | この動画には字幕がありません。字幕ファイルを読み込んでください。 |
 | Supadata の月の回数を使い切った | 今月の YouTube の字幕の取り込みは、上限の回数に達しました。来月まで待つか、字幕ファイルを読み込んでください。 |
 | 通信の失敗など、その他 | YouTube から字幕を取得できませんでした。時間をおいて試すか、字幕ファイルを読み込んでください。 |
 
-Supadata の答えは、次のように上の表に当てはめる。`206`（字幕が無い）→ 英語の字幕が無い、`404` → 動画が無い、`403` → 再生制限、`429` で `details` が「Plan usage limit」→ 月の回数切れ、それ以外（キーの誤り、1 秒あたりの上限、つながらない、60 秒待っても終わらない、など）→ その他。
+Supadata の答えは、次のように上の表に当てはめる。`206`（字幕が無い）→ 字幕がまったく無い、`404` → 動画が無い、`403` → 再生制限、`429` で `details` が「Plan usage limit」→ 月の回数切れ、それ以外（キーの誤り、1 秒あたりの上限、つながらない、60 秒待っても終わらない、など）→ その他。
 
 ### 3.3 字幕ファイルアップロードAPI
 
@@ -1456,7 +1457,7 @@ services:
       DICTIONARY_API_BASE_URL: ${DICTIONARY_API_BASE_URL:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
-      GROQ_DAILY_REQUEST_LIMIT: ${GROQ_DAILY_REQUEST_LIMIT:-1000}
+      GROQ_DAILY_REQUEST_LIMIT: ${GROQ_DAILY_REQUEST_LIMIT:-800}
       SUPADATA_API_KEY: ${SUPADATA_API_KEY:-}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     volumes:

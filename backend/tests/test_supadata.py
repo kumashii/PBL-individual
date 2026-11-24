@@ -168,7 +168,7 @@ def test_empty_transcript_is_rejected(monkeypatch, with_key) -> None:
 @pytest.mark.parametrize(
     ("response", "message"),
     [
-        (FakeResponse(206, {"error": "transcript-unavailable"}), "英語の字幕がありません"),
+        (FakeResponse(206, {"error": "transcript-unavailable"}), "この動画には字幕がありません"),
         (FakeResponse(404, {"error": "not-found"}), "動画が見つかりません"),
         (FakeResponse(403, {"error": "forbidden"}), "再生の制限"),
         (
