@@ -2,6 +2,7 @@
 
 字幕の取得は非公式の youtube-transcript-api を使う。ライブラリを差し替えるときは、
 このモジュールの中だけを直し、API の入出力は変えない（docs/design.md 4.1）。
+クラウドのサーバー（stg / 本番）からは YouTube に断られるので、そのときだけ Supadata に頼む（issue #54）。
 """
 
 import json
@@ -25,6 +26,7 @@ from youtube_transcript_api import (
     YouTubeTranscriptApi,
 )
 
+from app.services import supadata
 from app.services.sentence_cues import merge_into_sentences
 from app.services.subtitle_parser import ParsedCue, clean_text
 
@@ -49,6 +51,15 @@ _PATH_PREFIXES = ("embed", "shorts", "live", "v")
 
 MESSAGE_GENERIC = (
     "YouTube から字幕を取得できませんでした。時間をおいて試すか、字幕ファイルを読み込んでください。"
+)
+MESSAGE_NO_ENGLISH = "この動画には英語の字幕がありません。"
+MESSAGE_NOT_FOUND = "動画が見つかりません。URL が正しいか、動画が公開されているか確認してください。"
+MESSAGE_RESTRICTED = "この動画は再生の制限があるため、字幕を取得できません。"
+MESSAGE_BLOCKED = (
+    "YouTube への接続が一時的に制限されています。時間をおいて試すか、字幕ファイルを読み込んでください。"
+)
+MESSAGE_QUOTA = (
+    "今月の YouTube の字幕の取り込みは、上限の回数に達しました。来月まで待つか、字幕ファイルを読み込んでください。"
 )
 
 
@@ -123,6 +134,12 @@ def fetch_english_transcript(video_id: str) -> list[ParsedCue]:
         fetched = transcript.fetch()
     except TranscriptUnavailable:
         raise
+    except RequestBlocked as exc:
+        # クラウドの IP だと断られる。キーがあれば Supadata に頼む（手元では家庭の回線なので、ここに来ない）。
+        logger.warning("transcript blocked: video_id=%s reason=%s", video_id, type(exc).__name__)
+        if not supadata.is_configured():
+            raise TranscriptUnavailable(MESSAGE_BLOCKED) from exc
+        return _fetch_with_supadata(video_id)
     except CouldNotRetrieveTranscript as exc:
         logger.warning(
             "transcript unavailable: video_id=%s reason=%s",
@@ -141,16 +158,58 @@ def fetch_english_transcript(video_id: str) -> list[ParsedCue]:
     raw_cues = snippets_to_cues(
         (snippet.text, snippet.start, snippet.duration) for snippet in fetched.snippets
     )
+    return _to_sentences(
+        video_id,
+        raw_cues,
+        f"via=youtube language={transcript.language_code} generated={transcript.is_generated}",
+    )
+
+
+def _fetch_with_supadata(video_id: str) -> list[ParsedCue]:
+    try:
+        fetched = supadata.fetch_transcript(video_id)
+    except supadata.SupadataFailed as exc:
+        logger.warning(
+            "transcript unavailable: video_id=%s via=supadata kind=%s reason=%s",
+            video_id,
+            exc.kind,
+            exc.reason,
+        )
+        raise TranscriptUnavailable(_SUPADATA_MESSAGES[exc.kind]) from exc
+    # 英語が無いと、Supadata はほかの言語の字幕を返すので、ここで確かめる。
+    if not _is_english(fetched.language_code):
+        logger.warning(
+            "transcript unavailable: video_id=%s via=supadata reason=not_english language=%s",
+            video_id,
+            fetched.language_code or "-",
+        )
+        raise TranscriptUnavailable(MESSAGE_NO_ENGLISH)
+    return _to_sentences(
+        video_id,
+        snippets_to_cues(fetched.snippets),
+        f"via=supadata language={fetched.language_code}",
+    )
+
+
+_SUPADATA_MESSAGES: dict[str, str] = {
+    "no_transcript": MESSAGE_NO_ENGLISH,
+    "not_found": MESSAGE_NOT_FOUND,
+    "restricted": MESSAGE_RESTRICTED,
+    "quota": MESSAGE_QUOTA,
+    "failed": MESSAGE_GENERIC,
+}
+
+
+def _to_sentences(video_id: str, raw_cues: list[ParsedCue], origin: str) -> list[ParsedCue]:
     if not raw_cues:
         logger.warning("transcript unavailable: video_id=%s reason=empty", video_id)
         raise TranscriptUnavailable("この動画の英語字幕は空でした。")
     # YouTube の字幕は文の途中で行が区切られて届くので、一文ずつにまとめ直してから保存する（issue #30）。
     cues = merge_into_sentences(raw_cues)
     logger.info(
-        "transcript fetched: video_id=%s language=%s generated=%s raw_cue_count=%d cue_count=%d",
+        "transcript fetched: video_id=%s %s raw_cue_count=%d cue_count=%d",
         video_id,
-        transcript.language_code,
-        transcript.is_generated,
+        origin,
         len(raw_cues),
         len(cues),
     )
@@ -164,7 +223,7 @@ def select_english_transcript(transcripts: Iterable[Transcript]) -> Transcript:
     """
     candidates = [t for t in transcripts if _is_english(t.language_code)]
     if not candidates:
-        raise TranscriptUnavailable("この動画には英語の字幕がありません。")
+        raise TranscriptUnavailable(MESSAGE_NO_ENGLISH)
     return min(
         candidates,
         key=lambda t: (t.is_generated, t.language_code.lower() != "en"),
@@ -191,18 +250,13 @@ def snippets_to_cues(snippets: Iterable[tuple[str, float, float]]) -> list[Parse
 
 def _message_for(exc: CouldNotRetrieveTranscript) -> str:
     if isinstance(exc, VideoUnavailable):
-        return "動画が見つかりません。URL が正しいか、動画が公開されているか確認してください。"
+        return MESSAGE_NOT_FOUND
     if isinstance(exc, TranscriptsDisabled):
         return "この動画は字幕が無効になっています。字幕ファイルを読み込んでください。"
     if isinstance(exc, NoTranscriptFound):
-        return "この動画には英語の字幕がありません。"
+        return MESSAGE_NO_ENGLISH
     if isinstance(exc, (AgeRestricted, VideoUnplayable, PoTokenRequired)):
-        return "この動画は再生の制限があるため、字幕を取得できません。"
-    if isinstance(exc, RequestBlocked):
-        return (
-            "YouTube への接続が一時的に制限されています。"
-            "時間をおいて試すか、字幕ファイルを読み込んでください。"
-        )
+        return MESSAGE_RESTRICTED
     return MESSAGE_GENERIC
 
 

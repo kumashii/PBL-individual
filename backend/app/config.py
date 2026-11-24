@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     groq_model: str = "openai/gpt-oss-120b"
     # 1 日に AI を呼ぶ回数の上限（FR-012）。Groq の無料枠（1 日 1,000 回）より少し低くする。
     groq_daily_request_limit: int = 800
+    # YouTube に字幕の取得を断られたときに代わりに頼む Supadata のキー（issue #54）。
+    # 空なら頼まず、今までどおり「接続が制限されています」を返す。手元は断られないので、無くてもよい。
+    supadata_api_key: str = ""
 
     @model_validator(mode="after")
     def _require_auth_in_public_envs(self) -> "Settings":
