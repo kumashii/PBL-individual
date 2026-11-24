@@ -815,3 +815,29 @@ PR #50 のレビューで、メニューを開いたまま少し狭い幅にす�
 
 訳は 20 行で約 1,800 トークンで、カタカナ（約 2,100）と同じくらい。両方オンにすると 1 日の上限（20 万トークン）で約 1,000 行ずつ作れる見込み。
 
+## 2026-11-24 stg・本番での YouTube の字幕の取り込み（issue #54、`feature/54-supadata`）
+
+stg（Render）で YouTube の動画（`8R-sWjGS6GM`）を取り込もうとすると、「YouTube への接続が一時的に制限されています」と出た（オーナーが確認）。YouTube が、クラウドのサーバーの IP からの字幕の取得を断っているため。断られたときだけ Supadata に頼む変更を、`dev` から切ったブランチで確認した。Supadata のキーはオーナーが発行して手元の `.env` に入れた（キーの中身は表示していない）。
+
+### 確認内容
+
+- 実装の前に、Supadata で字幕が取れるか、答えの形を試す
+- 新しい処理で、Supadata から取った字幕が一文ずつにまとまるか
+- バックエンドの自動テストが通る
+- 処理をわざと壊すと、テストが失敗する
+
+### 結果
+
+| 確認 | 結果 |
+|------|------|
+| 実装の前に、`GET /v1/transcript`（`lang=en`、`mode=native`）で `8R-sWjGS6GM` を取る | HTTP 200、5.2 秒。`lang=en`、`availableLangs=["en"]`。153 行、行ごとに `offset` と `duration`（ミリ秒）が付いていた。行数は `youtube-transcript-api` で取ったときと同じ |
+| 新しい処理（`_fetch_with_supadata`）で同じ動画を取る | 153 行が 110 行の文にまとまった（YouTube から直接取ったときと同じ。issue #30）。ログは `transcript fetched: video_id=8R-sWjGS6GM via=supadata language=en raw_cue_count=153 cue_count=110` |
+| `docker compose exec backend pytest` | `375 passed, 1 warning`（Supadata のテストを 21 件追加） |
+| 処理をわざと壊す（`mode=auto` にする、`lang` を変える、英語かを確かめない、キーが無くても呼ぶ、ほかのエラーでも頼む、429 をすべて回数切れにする、206・404・403 を見分けない、202 で待たない、job の失敗を見ない、60 秒で諦めない、ミリ秒を秒に直さない、待ち時間を付けない、真偽値を時刻として受け取る） | 15 通りすべてで、テストが失敗した |
+
+Supadata は、実装前の試しで 1 回、テストのつまずき（下記）で 1 回、新しい処理の確認で 1 回、合わせて 3 回使った（月 100 回のうち）。
+
+最初にテストを走らせたとき、既存のテストが手元の `.env` の本物のキーで Supadata を 1 回呼んでいた。テストでは必ずキーを空にするよう `conftest.py` を直した。
+
+stg での確認は、マージして Render の環境変数に `SUPADATA_API_KEY` を入れたあとに行う。
+

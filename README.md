@@ -163,6 +163,12 @@ curl -fsS -X POST http://localhost:8000/api/vocabulary/{item_id}/review \
 
 取り込みに成功すると HTTP 201 で、保存したソースと `cue_count`（保存した字幕の行数）を返します。字幕が取れない動画は HTTP 422 `YOUTUBE_TRANSCRIPT_UNAVAILABLE`、対応していない形式は HTTP 400 `UNSUPPORTED_SUBTITLE_FORMAT`、2MB を超えるファイルは HTTP 413 `FILE_TOO_LARGE` です。YouTube の字幕取得は非公式のライブラリを使うため、取れないときは字幕ファイルを使ってください。何度も続けて取得すると、YouTube に一時的に止められることがあります。
 
+YouTube は、クラウドのサーバー（stg の Render など）からの字幕の取得を断ります。そのため、YouTube に断られたときだけ、外部サービス [Supadata](https://supadata.ai/) に字幕を取ってもらいます（issue #54）。手元では YouTube から直接取れるので、Supadata は使いません。
+
+- `SUPADATA_API_KEY`: Supadata の API キー。stg / 本番では Render の環境変数に入れます。空なら Supadata を呼ばず、「YouTube への接続が一時的に制限されています」になります。手元では無くても動きます（キーは会話やリポジトリに書かないでください）
+- 無料プランは月 100 回までです（字幕のある動画は 1 本で 1 回。取り込んだ字幕は保存するので、開き直しても数えません）。使い切ると、その月は「上限の回数に達しました」になります。自動で課金はされません
+- 自動テストでは、手元の `.env` にキーがあっても本物の Supadata は呼びません
+
 ## マイグレーション
 
 `sources` テーブルは Alembic の最初のリビジョン（`0001_sources`）、`subtitle_cues` テーブルは 2 つ目のリビジョン（`0002_subtitle_cues`）、単語帳の `vocabulary_items` テーブルは 3 つ目のリビジョン（`0003_vocabulary_items`）で作ります。`docker compose up` では backend コンテナの起動時に適用されます。ボリュームを消してコンテナを作り直しても、同じマイグレーションで表が作られます。

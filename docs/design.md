@@ -12,7 +12,7 @@ flowchart TB
     F["Frontend コンテナ<br/>Next.js :3000"]
     Y["YouTube（外部）<br/>公式埋め込みプレイヤー"]
     BE["Backend コンテナ<br/>FastAPI :8000<br/>字幕取得・解析 / 単語帳 / 文法解説 API"]
-    X["外部資源（候補）<br/>字幕取得ライブラリ / 英英辞書 API / 英和辞書データ（同梱）<br/>Groq（字幕のカタカナの読みと日本語訳。将来は文法解説）"]
+    X["外部資源（候補）<br/>字幕取得ライブラリ（断られたら Supadata） / 英英辞書 API / 英和辞書データ（同梱）<br/>Groq（字幕のカタカナの読みと日本語訳。将来は文法解説）"]
     DB[("Postgres コンテナ<br/>PostgreSQL :5432")]
     B -->|HTTP| F
     B -->|埋め込み再生| Y
@@ -390,6 +390,14 @@ Response: HTTP 201
   - `www.youtube.com/shorts/ID`、`/embed/ID`、`/live/ID`、`/v/ID`、`www.youtube-nocookie.com/embed/ID`
 - 動画 ID は英数字と `-` `_` の 11 文字とする。`url` は最大 2048 文字、`video_id` は最大 64 文字
 - 字幕は、人が付けた英語字幕（`en`、次に `en-US` などの `en-*`）を優先し、無ければ自動生成の英語字幕を使う
+- YouTube に断られたとき（`RequestBlocked`。クラウドの IP から取ると起きる）だけ、外部サービス Supadata に頼む（issue #54）
+  - 手元は家庭の回線から取るので断られず、Supadata は呼ばない。stg / 本番では、取り込むたびに Supadata を 1 回使う
+  - `GET https://api.supadata.ai/v1/transcript`（`url` に動画の URL、`lang=en`、`text=false`、`mode=native`）。キーはヘッダー `x-api-key`。`mode=native` は、すでにある字幕だけを使う指定で、AI での書き起こし（1 分で 2 回分）はしない
+  - 答えは行ごとの `text`・`offset`・`duration`（ミリ秒）と、字幕の言語 `lang`。英語が無いと別の言語を返すので、`lang` が `en` / `en-*` でなければ「英語の字幕がありません」にする
+  - 長い動画で `202` と `jobId` が返ったときは、`GET /v1/transcript/{jobId}` を 1 秒おきに見に行き、合わせて 60 秒まで待つ
+  - 返ってきた字幕は、YouTube から直接取ったときと同じく一文ずつの行にまとめる（下記）。2026-11-24 の試しでは、同じ動画で 153 行が返り、110 行にまとまった（直接取ったときと同じ）
+  - キー（`SUPADATA_API_KEY`）が無いときは Supadata を呼ばず、「接続が一時的に制限されています」を返す
+  - Supadata の無料プランは月 100 回。使い切ると次の月まで取れない（自動の課金は無い）
 - タイトルは YouTube の oEmbed（`https://www.youtube.com/oembed`。無料・キー不要）で取る。取れないときは動画 ID をタイトルにする。タイトルが取れなくても取り込みは失敗にしない
 - 同じ動画を 2 回取り込んだときは、別のソースとして保存する（一意の制約はない）
 - 字幕の本文は、改行を空白に直し、タグを除き、`&amp;` などの文字参照を戻す。時刻は秒からミリ秒に直す
@@ -410,8 +418,11 @@ Response: HTTP 201
 | 字幕が無効 | この動画は字幕が無効になっています。字幕ファイルを読み込んでください。 |
 | 英語の字幕が無い | この動画には英語の字幕がありません。 |
 | 年齢制限・再生制限 | この動画は再生の制限があるため、字幕を取得できません。 |
-| YouTube に止められた | YouTube への接続が一時的に制限されています。時間をおいて試すか、字幕ファイルを読み込んでください。 |
+| YouTube に止められ、Supadata のキーが無い | YouTube への接続が一時的に制限されています。時間をおいて試すか、字幕ファイルを読み込んでください。 |
+| Supadata の月の回数を使い切った | 今月の YouTube の字幕の取り込みは、上限の回数に達しました。来月まで待つか、字幕ファイルを読み込んでください。 |
 | 通信の失敗など、その他 | YouTube から字幕を取得できませんでした。時間をおいて試すか、字幕ファイルを読み込んでください。 |
+
+Supadata の答えは、次のように上の表に当てはめる。`206`（字幕が無い）→ 英語の字幕が無い、`404` → 動画が無い、`403` → 再生制限、`429` で `details` が「Plan usage limit」→ 月の回数切れ、それ以外（キーの誤り、1 秒あたりの上限、つながらない、60 秒待っても終わらない、など）→ その他。
 
 ### 3.3 字幕ファイルアップロードAPI
 
@@ -799,7 +810,8 @@ Response:
 | `app.api.translation` | 字幕の日本語訳のエンドポイント（issue #52） |
 | `app.api.explanations` | 文法解説エンドポイント（FR-011 実装時） |
 | `app.api.ai_usage` | AI 使用状況エンドポイント（FR-012 実装時） |
-| `app.services.youtube_transcript` | URL / 動画IDの正規化と字幕取得（`youtube-transcript-api` 等の差し替え点） |
+| `app.services.youtube_transcript` | URL / 動画IDの正規化と字幕取得（`youtube-transcript-api` 等の差し替え点）。YouTube に断られたときは `app.services.supadata` に頼む |
+| `app.services.supadata` | Supadata に字幕を頼む（issue #54）。202 のときの待ち合わせ、答えの読み取り、失敗の理由分け |
 | `app.services.subtitle_parser` | `.srt` / `.vtt` の解析とミリ秒への変換 |
 | `app.services.sentence_cues` | 字幕の行を一文ずつにまとめ直し、時刻を引き継ぐ（YouTube の字幕の取り込みで使う） |
 | `app.services.dictionary` | 語の整形、外部辞書APIの呼び出しと内部形式への正規化、英和辞書と合わせて 1 つの結果にする |
@@ -1077,6 +1089,7 @@ Response:
 - 日本語訳（issue #52）も同じく、字幕の英文（頼む行と、その前後 2 行）を Groq に送る
 - 送るのは字幕の本文だけで、利用者のメールアドレスや ID は送らない
 - Groq の API キーは環境変数にだけ置き、ログや会話に出さない
+- YouTube に断られたときは、動画の URL を Supadata に送る（issue #54）。送るのは動画の URL だけで、利用者の情報は送らない。Supadata のキーも環境変数にだけ置き、ログや会話に出さない
 
 ### 6.4 環境変数管理
 
@@ -1144,8 +1157,10 @@ Response:
 ### 8.3 ログフォーマット
 
 ```
-[2026-11-21 13:00:00] [INFO] [youtube_transcript] transcript fetched: video_id=xxxxxxxxxxx language=en generated=True raw_cue_count=153 cue_count=110
-[2026-11-21 13:00:05] [WARNING] [youtube_transcript] transcript unavailable: video_id=yyyyyyyyyyy
+[2026-11-21 13:00:00] [INFO] [youtube_transcript] transcript fetched: video_id=xxxxxxxxxxx via=youtube language=en generated=True raw_cue_count=153 cue_count=110
+[2026-11-21 13:00:05] [WARNING] [youtube_transcript] transcript unavailable: video_id=yyyyyyyyyyy reason=VideoUnavailable
+[2026-11-24 13:00:00] [WARNING] [youtube_transcript] transcript blocked: video_id=xxxxxxxxxxx reason=RequestBlocked
+[2026-11-24 13:00:05] [INFO] [youtube_transcript] transcript fetched: video_id=xxxxxxxxxxx via=supadata language=en raw_cue_count=153 cue_count=110
 [2026-11-21 13:01:12] [ERROR] [subtitle_parser] failed to parse file: reason=invalid_timestamp
 ```
 
@@ -1158,6 +1173,7 @@ Response:
 - ヘルスチェック、単語帳一覧、ソース取得（すでに保存済み）: 1秒以内
 - 字幕ファイルの解析（2MB 以下）: 数秒以内（2MB・約 2.4 万行の .srt で約 1.8 秒を確認）
 - YouTube 字幕取得: 外部ライブラリの応答に依存する。バックエンドはタイムアウトを設ける（YouTube への 1 回の通信ごとに 30 秒。タイトルを取る oEmbed は 5 秒）
+- Supadata での字幕取得（stg / 本番）: 1 回の通信ごとに 30 秒、202 で待つときは合わせて 60 秒まで。7 分の動画で 5 秒ほど（2026-11-24 の実測）
 - 辞書API: 外部APIの応答に依存する。バックエンドはタイムアウトを設ける（目安: 5秒）
 - カタカナの読み: AI に 20 行ずつ頼むので 1 回 3〜5 秒かかる（2026-11-23 の実測）。保存済みの行はすぐ出る。Groq の 1 分の上限（8,000 トークン）のため、長い動画は全部そろうまで 1〜2 分かかる
 - 日本語訳: カタカナと同じく、20 行ずつ 1 回 3 秒ほど（2026-11-23 の実測）。カタカナと両方オンにすると、1 分の上限を 2 つで分け合うので、長い動画はそろうまでもう少しかかる
@@ -1188,6 +1204,7 @@ Response:
 | データベース | PostgreSQL 16 | Compose で起動。イメージは `postgres:16` |
 | テスト | pytest 9.2、httpx 0.28 | 開発用の依存として `requirements-dev.txt` に置く。API は FastAPI の TestClient で呼ぶ（16 章） |
 | 字幕取得 | youtube-transcript-api 1.2.5 | 非公式。差し替え可能なサービス層（`app.services.youtube_transcript`）に閉じる。通信は requests 2.34。タイトルは oEmbed（標準ライブラリの urllib） |
+| 字幕取得（断られたとき） | Supadata | 外部サービス。無料プラン（月 100 回、カード不要。2026-11-24 時点）。YouTube に断られたときだけ使う（issue #54）。requests で呼び、`app.services.supadata` に閉じる |
 | 字幕解析 | 自前パーサ（`app.services.subtitle_parser`） | `.srt` / `.vtt`。アップロードの受け取りに python-multipart 0.0.34 |
 | 辞書参照 | Free Dictionary API | 無料、登録不要。バックエンドから requests で呼び出す（タイムアウト 5 秒）。`app.services.dictionary` に閉じる。発音記号と英語の語釈に使う |
 | 英和辞書 | EJDict（コミット `2dd9e71`） | パブリックドメイン（CC0）。`backend/app/data/ejdict.tsv.gz` に同梱し、ネットワークを使わない。取得元と作り直し方は `backend/app/data/README.md`。`app.services.ejdict` に閉じる |
@@ -1232,6 +1249,7 @@ Response:
 | GROQ_API_KEY | Groq API キー（issue #49）。空なら AI を使う機能だけが止まる | （実値は `.env` のみ。`.env.example` には空またはダミー） |
 | GROQ_MODEL | AI のモデル名（Groq では「提供元/名前」の形） | openai/gpt-oss-120b |
 | GROQ_DAILY_REQUEST_LIMIT | 1 日あたりの AI リクエスト上限（Groq の無料枠より少し低く） | 800 |
+| SUPADATA_API_KEY | Supadata の API キー（issue #54）。YouTube に断られたときだけ使う。空なら頼まない。手元では無くてもよい | （実値は `.env` と Render のみ） |
 | LOG_LEVEL | ログレベル | INFO |
 | APP_ENV | 動いている環境。`local` / `test` / `stg` / `prod`。`stg` / `prod` では `NEON_AUTH_BASE_URL` が無いと API が起動しない | local |
 | NEON_AUTH_BASE_URL | Neon Auth の Auth URL。画面（ログイン）と API（JWT の確認）の両方で使う | https://ep-xxxx.neonauth.us-east-1.aws.neon.tech/neondb/auth |
@@ -1358,6 +1376,7 @@ PBL-individual/
     │       ├── katakana.py
     │       ├── translation.py
     │       ├── groq_client.py
+    │       ├── supadata.py
     │       ├── ai_usage.py
     │       └── grammar.py           # 文法解説（FR-011 実装時）
     └── tests/
@@ -1377,6 +1396,7 @@ PBL-individual/
         ├── test_subtitle_parser.py
         ├── test_sentence_cues.py
         ├── test_vocabulary.py
+        ├── test_supadata.py
         └── test_youtube_transcript.py
 ```
 
@@ -1437,6 +1457,7 @@ services:
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
       GROQ_DAILY_REQUEST_LIMIT: ${GROQ_DAILY_REQUEST_LIMIT:-1000}
+      SUPADATA_API_KEY: ${SUPADATA_API_KEY:-}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     volumes:
       - ./backend:/app
@@ -1621,3 +1642,4 @@ PR では、GitHub Actions（`.github/workflows/ci.yml`）が同じ `pytest` を
 | 0.20 | 2026-11-23 | Griff | 画面の骨組みを左のメニューに作り直した（issue #48、案B）。5.1 に「全画面の骨組み」を追記し、トップ・単語帳・復習・学習画面の並べ方の変更を反映。見た目（5.5）、モジュール（4.2、`AppHeader` → `AppShell`）、ディレクトリ構成を更新 |
 | 0.21 | 2026-11-23 | Griff | 字幕のカタカナの読み（FR-010）と AI の使用回数（FR-012）を追加（issue #49）。CMUdict 案から、Groq で字幕の行ごとに作って保存する形に変更。`cue_katakana` と `ai_usage_daily`（2 章、マイグレーション 0006）、3.7 を書き直し、3.9、エラーコード（`AI_RATE_LIMITED`）、外部に送るデータ（6.3.1）、学習画面（5.1）、モジュール、技術スタック、環境変数、性能、ディレクトリ構成を更新 |
 | 0.22 | 2026-11-23 | Griff | 字幕の日本語訳（FR-007）を追加（issue #52）。`cue_translations`（2 章、マイグレーション 0007）、3.9.1、学習画面（5.1）、画面と機能の対応（5.2）、外部に送るデータ（6.3.1）、モジュール、性能、ディレクトリ構成、未確定事項（TBD-003）を更新 |
+| 0.23 | 2026-11-24 | Griff | YouTube に断られたときに Supadata で字幕を取る処理を追加（issue #54）。構成図、3.2（取り方、エラーの当てはめ）、モジュール、外部に送るデータ（6.3.1）、ログの例、性能、技術スタック、環境変数、Compose の例、ディレクトリ構成を更新 |
