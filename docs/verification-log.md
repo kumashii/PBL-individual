@@ -843,3 +843,16 @@ Supadata は、実装前の試しで 1 回、テストのつまずき（下記�
 
 stg での確認は、マージして Render の環境変数に `SUPADATA_API_KEY` を入れたあとに行う。
 
+### stg での確認（2026-11-24、PR #55 のマージ後）
+
+オーナーが Render の環境変数に `SUPADATA_API_KEY` を入れたあと、Claude in Chrome で確かめた（キーの値は伏せ字のまま見て、表示していない）。
+
+| 確認 | 結果 |
+|------|------|
+| Render の `pbl-individual-api-stg` | 最新のデプロイは `e8e524d`（PR #55 のマージ）で Live。環境変数に `SUPADATA_API_KEY` がある |
+| 1 回目にキーを入れたとき | Environment Variables ではなく Secret Files（ファイルを置く機能）に入っていて、API はキーを読めず、「接続が一時的に制限されています」のままだった。Environment Variables に入れ直して直った |
+| stg で `https://www.youtube.com/watch?v=8R-sWjGS6GM` を取り込む | 「110件の字幕を保存しました（小さな積み重ねが大きな結果を生む│モチベーション動画）」と出た。学習画面が開き、動画と 110 行の字幕が並んだ |
+| Render のログ | `transcript blocked: video_id=8R-sWjGS6GM reason=RequestBlocked` のあと、4 秒後に `transcript fetched: video_id=8R-sWjGS6GM via=supadata ...`。YouTube に断られ、Supadata で取れた |
+
+Supadata は、この確認で 1 回使い、合わせて 4 回（月 100 回のうち）。
+
