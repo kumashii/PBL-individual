@@ -26,7 +26,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session
 
-from app.config import Settings
+from app.config import Settings, get_settings
 
 TEST_DB_SUFFIX = "_test"
 
@@ -137,6 +137,12 @@ def auth_header(token: str) -> dict[str, str]:
 def _test_signing_key(monkeypatch: pytest.MonkeyPatch) -> None:
     """公開鍵を Neon Auth から取らず、テスト用の鍵の公開鍵を返す。"""
     monkeypatch.setattr(auth, "signing_key_for", lambda _token: TEST_PRIVATE_KEY.public_key())
+
+
+@pytest.fixture(autouse=True)
+def _no_real_supadata(monkeypatch: pytest.MonkeyPatch) -> None:
+    """手元の .env に Supadata のキーがあっても、テストでは本物を呼ばない（月の回数を使うため）。"""
+    monkeypatch.setattr(get_settings(), "supadata_api_key", "")
 
 
 @pytest.fixture
