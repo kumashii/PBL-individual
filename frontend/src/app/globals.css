@@ -1331,23 +1331,45 @@ a.button-secondary {
   background: #fff8e1;
 }
 
-/* 読みを振ると上に文字が乗るので、行の間を広げて重ならないようにする。 */
+/* 読みを振るときは、上に読みを置く場所を空けるため、行の間を広げる（issue #49）。
+   読みのある行もない行も同じ高さにして、折り返した行どうしの間隔をそろえる（issue #57）。 */
 .cue-list.has-kana .cue-text {
-  line-height: 2.4;
+  line-height: 2.6;
 }
 
-.kana-chunk {
-  ruby-position: over;
-  /* 読みをまとまりの幅いっぱいに 1 文字ずつ広げず、真ん中に寄せる（広げると「ハ ー ド」のように読みにくい）。 */
-  ruby-align: center;
+/* 読みは英文に重ねた層に置き、英文の幅や行の高さには関わらせない（KanaText.tsx）。 */
+.kana-text {
+  position: relative;
 }
 
-.kana-chunk rt {
+/* マウスを置いたまとまりに下線を引き、どの読みがどの英語のものかを分かるようにする。
+   背景色だと、単語ボタンと普通の文字で塗りの高さがそろわず、まだらに見えるため。 */
+.kana-chunk.is-hot {
+  text-decoration: underline dotted #1480b3;
+  text-underline-offset: 4px;
+}
+
+.kana-label {
+  position: absolute;
+  top: 0;
+  left: 0;
   font-size: 0.65rem;
   font-weight: 600;
+  line-height: 1;
   letter-spacing: 0;
   white-space: nowrap;
   color: #1480b3;
+  /* 横に詰めるときは左端を基準に縮める（置き場所の計算と合わせる）。 */
+  transform-origin: left top;
+  pointer-events: none;
+}
+
+.kana-label.is-hot {
+  color: #0b5a80;
+}
+
+.kana-probe {
+  visibility: hidden;
 }
 
 /* カタカナと日本語訳のスイッチを並べる。狭い幅では折り返す。 */

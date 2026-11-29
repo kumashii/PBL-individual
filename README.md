@@ -197,6 +197,14 @@ docker compose exec backend pytest
 - 各テストは終わるとロールバックするので、テスト用の DB にもデータは残りません
 - テスト用の依存（pytest、httpx）は `backend/requirements-dev.txt` にあります。`docker compose up --build` で作るイメージに入ります
 
+フロントエンドの自動テストは Vitest で書いています（issue #57 から）。`frontend/` で次を実行します。
+
+```bash
+cd frontend
+npm ci
+npm test
+```
+
 仕組みの詳細は `docs/design.md` の「16. テスト設計」を参照してください。
 
 ### PR で自動で走るもの（CI）
@@ -204,7 +212,7 @@ docker compose exec backend pytest
 `dev` / `main` 向けの PR を出すと、GitHub Actions（`.github/workflows/ci.yml`）が次を自動で走らせ、結果を PR に出します。
 
 - バックエンド: `pytest`（PostgreSQL 16 を CI の中で立てます）
-- フロントエンド: 型チェック（`npx tsc --noEmit`）とビルド（`npx next build`）
+- フロントエンド: 型チェック（`npx tsc --noEmit`）、自動テスト（`npm test`。Vitest）、ビルド（`npx next build`）
 
 本物の秘密は使いません。ビルドにはダミーのログイン設定を渡しています。
 
