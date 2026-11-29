@@ -19,7 +19,7 @@ const DEFAULT_COLLAPSED: Record<Area, boolean> = { study: true, other: false };
 type NavItem = { href: string; label: string; note: string; icon: ReactNode };
 
 /**
- * 全画面の骨組み。ログインしていれば左にメニューを置き、右に各画面の中身を出す（issue #48、案B）。
+ * 全画面の骨組み。ログインしていれば左にメニューを置き、右に各画面の中身を出す（issue #48）。
  * ログイン・登録の画面と、ログインしていない間は、アプリ名だけのヘッダーにする。
  * 単語帳の件数をどの画面からも見られるように、メニューに件数を出す。
  */
