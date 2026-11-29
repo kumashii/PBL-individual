@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { EmptyState } from "@/components/EmptyState";
 import { useVocabulary } from "@/components/VocabularyProvider";
 import { ApiError, deleteVocabularyItem, type VocabularyItem } from "@/lib/api";
 
@@ -60,10 +61,11 @@ export function VocabularyList() {
         </p>
       ) : null}
       {!loading && !error && items.length === 0 ? (
-        <p className="card muted">
-          まだ単語がありません。学習画面で字幕の単語を押し、「単語帳に保存」で追加できます。{" "}
-          <Link href="/">トップで字幕を選ぶ</Link>
-        </p>
+        <EmptyState
+          icon="vocabulary"
+          title="単語帳はまだ空です"
+          description="字幕の中の単語を保存すると、ここに並びます。"
+        />
       ) : null}
       <ul className="vocabulary-list">
         {items.map((item) => (
