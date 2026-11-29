@@ -30,9 +30,12 @@ const ITEM: VocabularyItem = {
   last_reviewed_at: null,
 };
 
+// テストが途中で失敗しても、次のテストに状態を持ち越さないよう、毎回すべて元に戻す。
 afterEach(() => {
   cleanup();
   vocabulary.items = [];
+  vocabulary.loading = false;
+  vocabulary.error = null;
 });
 
 function expectTopButton() {
@@ -80,6 +83,14 @@ describe("単語帳と復習が空のときの案内（issue #59）", () => {
     vocabulary.loading = true;
     render(<VocabularyList />);
     expect(screen.queryByRole("heading", { name: "単語帳はまだ空です" })).toBeNull();
-    vocabulary.loading = false;
+  });
+
+  it("一覧を取れなかったときは、空の案内を出さず、理由を出す", () => {
+    // 取れなかっただけで、単語が無いとは限らない。「まだ空です」と出すと、消えたと勘違いされるため。
+    vocabulary.error = "単語帳を読み込めませんでした。ページを再読み込みしてください。";
+    render(<VocabularyList />);
+    expect(screen.queryByRole("heading", { name: "単語帳はまだ空です" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "トップで字幕を選ぶ" })).toBeNull();
+    expect(screen.getByRole("alert").textContent).toBe(vocabulary.error);
   });
 });
