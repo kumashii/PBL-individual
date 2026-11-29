@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { EmptyState } from "@/components/EmptyState";
 import { useVocabulary } from "@/components/VocabularyProvider";
 import { ApiError, reviewVocabularyItem, type ReviewResult, type VocabularyItem } from "@/lib/api";
 import { buildDeck, splitSentence } from "@/lib/review";
@@ -152,11 +153,13 @@ export function ReviewView() {
 
   if (deck !== null && deck.length === 0) {
     return (
-      <section className="card review-message">
+      <section className="review-message review-empty">
         <h2>復習</h2>
-        <p className="muted">
-          単語帳に単語を保存すると、ここで復習できます。 <Link href="/">トップで字幕を選ぶ</Link>
-        </p>
+        <EmptyState
+          icon="review"
+          title="復習する単語がまだありません"
+          description="単語帳に保存した単語が、ここでカードになります。"
+        />
       </section>
     );
   }
