@@ -2,9 +2,9 @@
 
 import { useEffect, useRef } from "react";
 
+import { KanaText } from "@/components/KanaText";
 import type { KatakanaLine, SubtitleCue, TranslationLine } from "@/lib/api";
 import { formatCueTime, isLookupWord, splitCueText } from "@/lib/cues";
-import { splitByChunks } from "@/lib/katakana";
 
 type Props = {
   cues: SubtitleCue[];
@@ -86,27 +86,23 @@ export function CueList({
               <span className="cue-time">{time}</span>
             )}
             <div className="cue-body">
-              <p className="cue-text">
-                {showKana && reading?.status === "ok"
-                  ? // 読みのまとまりごとに <ruby> で上に振る。まとまりの中の単語も、これまでどおり押せるボタンにする。
-                    splitByChunks(cue.text, reading.chunks).map((segment, segmentIndex) =>
-                      segment.kana ? (
-                        <ruby key={segmentIndex} className="kana-chunk">
-                          {renderWords(segment.text, cue, onWordClick)}
-                          <rt>{segment.kana}</rt>
-                        </ruby>
-                      ) : (
-                        <span key={segmentIndex}>{renderWords(segment.text, cue, onWordClick)}</span>
-                      ),
-                    )
-                  : renderWords(cue.text, cue, onWordClick)}
-                {showKana && reading === undefined && pendingIds?.has(cue.id) ? (
-                  <span className="kana-status">読みを作っています…</span>
-                ) : null}
-                {showKana && reading?.status === "failed" ? (
-                  <span className="kana-status">この行の読みは作れませんでした</span>
-                ) : null}
-              </p>
+              {showKana && reading?.status === "ok" ? (
+                <KanaText
+                  text={cue.text}
+                  chunks={reading.chunks}
+                  renderWords={(part) => renderWords(part, cue, onWordClick)}
+                />
+              ) : (
+                <p className="cue-text">
+                  {renderWords(cue.text, cue, onWordClick)}
+                  {showKana && reading === undefined && pendingIds?.has(cue.id) ? (
+                    <span className="kana-status">読みを作っています…</span>
+                  ) : null}
+                  {showKana && reading?.status === "failed" ? (
+                    <span className="kana-status">この行の読みは作れませんでした</span>
+                  ) : null}
+                </p>
+              )}
               {showTranslation ? renderTranslation(translation, translationPendingIds?.has(cue.id) ?? false) : null}
             </div>
           </li>

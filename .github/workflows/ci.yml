@@ -1,4 +1,4 @@
-# PR を出したら、バックエンドの自動テストとフロントエンドの型チェック・ビルドを自動で走らせる（issue #41）。
+# PR を出したら、バックエンドの自動テストとフロントエンドの型チェック・自動テスト・ビルドを自動で走らせる（issue #41）。
 # デプロイはしない（dev → stg、main → 本番の自動デプロイは #7 の範囲）。
 # リポジトリは非公開なので、GitHub の無料枠（Free プランで月 2,000 分）の中で使う。
 # 本物の秘密（Neon Auth の値、Cookie の秘密）はここに置かない。テストはテスト用の鍵で JWT を作るので要らない。
@@ -59,7 +59,7 @@ jobs:
         run: pytest
 
   frontend:
-    name: frontend (tsc, build)
+    name: frontend (tsc, test, build)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -77,6 +77,9 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Type check
         run: npx tsc --noEmit
+      # 画面の部品と計算の自動テスト（Vitest、issue #57）。
+      - name: Test
+        run: npm test
       # 型チェックだけでは見つからない誤り（サーバーとブラウザのコードの混ざりなど）を、ビルドで見つける。
       # ログインの設定は必須なので、ダミーを渡す（ビルドでは Neon Auth につながない）。
       - name: Build
