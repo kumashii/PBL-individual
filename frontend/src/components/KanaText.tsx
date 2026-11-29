@@ -47,11 +47,22 @@ export function KanaText({ text, chunks, renderWords }: Props) {
     if (paragraph === null || typeof ResizeObserver === "undefined") {
       return;
     }
+    // 画面を離れたあと（アンマウント後）に、字体の読み込みの完了で置き直さないようにする。
+    let active = true;
     const observer = new ResizeObserver(() => layout());
     observer.observe(paragraph);
     // 字体の読み込みが終わると字の幅が変わるので、置き直す。
-    document.fonts?.ready.then(() => layout()).catch(() => undefined);
-    return () => observer.disconnect();
+    document.fonts?.ready
+      .then(() => {
+        if (active) {
+          layout();
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
   }, [layout, text, chunks]);
 
   return (
