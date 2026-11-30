@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
+import { AppMark } from "@/components/AppMark";
 import { useVocabulary } from "@/components/VocabularyProvider";
 import { SIGN_IN_PATH } from "@/lib/api";
 import { authClient } from "@/lib/auth/client";
@@ -33,7 +34,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       <>
         <header className="header">
           <h1>
-            <Link href="/">英語字幕学習アプリ</Link>
+            <Link href="/" className="header-brand">
+              <AppMark size={28} />
+              英語字幕学習アプリ
+            </Link>
           </h1>
         </header>
         {children}
@@ -103,9 +107,10 @@ function Sidebar({ pathname, email }: { pathname: string; email: string }) {
     <aside className={`sidebar${collapsed ? " is-collapsed" : ""}`}>
       <div className="sidebar-brand">
         <Link href="/" className="sidebar-title">
-          英語字幕学習アプリ
+          <AppMark size={28} />
+          <span>英語字幕学習アプリ</span>
         </Link>
-        {/* 畳んだときは「英」のマークにし、マウスを乗せる（キーボードで移る）と「開く」アイコンに変える。
+        {/* 畳んだときはアプリのマーク（クマ。issue #62）にし、マウスを乗せる（キーボードで移る）と「開く」アイコンに変える。
             マークと開くボタンを縦に並べるとごちゃつくので、1 つのボタンにまとめた（オーナーの判断、issue #48）。 */}
         <button
           type="button"
@@ -116,7 +121,7 @@ function Sidebar({ pathname, email }: { pathname: string; email: string }) {
           title="メニューを開く"
         >
           <span className="sidebar-mark-logo" aria-hidden="true">
-            英
+            <AppMark size={36} />
           </span>
           <span className="sidebar-mark-open" aria-hidden="true">
             <PanelIcon open />

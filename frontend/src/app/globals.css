@@ -46,6 +46,18 @@ body {
   text-decoration: none;
 }
 
+/* アプリ名の左にマーク（クマ）を並べる（issue #62）。 */
+.header-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.app-mark {
+  flex: 0 0 auto;
+  display: block;
+}
+
 /* ---- 全画面の骨組み（issue #48）: 左にメニュー、右に各画面の中身 ---- */
 
 .app-shell {
@@ -85,6 +97,9 @@ body {
 .sidebar-title {
   flex: 1 1 auto;
   min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: 1.05rem;
   font-weight: 900;
   color: var(--color-green-dark);
@@ -121,10 +136,9 @@ body {
   align-items: center;
   justify-content: center;
   font: inherit;
-  font-size: 1.25rem;
-  font-weight: 900;
-  color: #ffffff;
-  background: var(--color-green);
+  color: #4b4b4b;
+  /* クマの絵に色があるので、地は敷かない（issue #62。以前は緑の地に白い「英」）。 */
+  background: transparent;
   border: none;
   border-radius: 12px;
   cursor: pointer;
@@ -351,7 +365,7 @@ body {
   }
 
   .sidebar.is-collapsed .sidebar-title {
-    display: block;
+    display: flex;
   }
 
   /* 1 段目にアプリ名とログアウト、2 段目にメニューの 3 項目。帯の高さを抑えて、本文を広く見せる。 */
