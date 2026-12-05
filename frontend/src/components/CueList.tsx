@@ -28,7 +28,14 @@ type Props = {
   translations?: Map<string, TranslationLine>;
   /** 訳を作っている途中の行の cue_id。 */
   translationPendingIds?: Set<string>;
+  /**
+   * AI が混み合って待っているとき、「待っています」を出す行の cue_id（issue #68）。
+   * 読みと訳の両方が待っていても、出すのはこの 1 行だけにする。
+   */
+  waitingCueId?: string | null;
 };
+
+export const WAITING_MESSAGE = "AI が混み合っているので、少し待っています…";
 
 export function CueList({
   cues,
@@ -42,6 +49,7 @@ export function CueList({
   showTranslation = false,
   translations,
   translationPendingIds,
+  waitingCueId = null,
 }: Props) {
   const listRef = useRef<HTMLOListElement>(null);
 
@@ -69,6 +77,8 @@ export function CueList({
         const time = formatCueTime(cue.start_ms);
         const reading = readings?.get(cue.id);
         const translation = translations?.get(cue.id);
+        // 待っている行では「作っています…」の代わりに、待っていることを 1 つだけ出す。
+        const isWaiting = cue.id === waitingCueId;
         return (
           <li
             key={cue.id}
@@ -95,7 +105,7 @@ export function CueList({
               ) : (
                 <p className="cue-text">
                   {renderWords(cue.text, cue, onWordClick)}
-                  {showKana && reading === undefined && pendingIds?.has(cue.id) ? (
+                  {showKana && reading === undefined && !isWaiting && pendingIds?.has(cue.id) ? (
                     <span className="kana-status">読みを作っています…</span>
                   ) : null}
                   {showKana && reading?.status === "failed" ? (
@@ -103,7 +113,14 @@ export function CueList({
                   ) : null}
                 </p>
               )}
-              {showTranslation ? renderTranslation(translation, translationPendingIds?.has(cue.id) ?? false) : null}
+              {isWaiting ? (
+                <span className="kana-status" role="status">
+                  {WAITING_MESSAGE}
+                </span>
+              ) : null}
+              {showTranslation
+                ? renderTranslation(translation, !isWaiting && (translationPendingIds?.has(cue.id) ?? false))
+                : null}
             </div>
           </li>
         );

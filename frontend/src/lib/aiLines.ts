@@ -61,15 +61,14 @@ type AiLinesOptions<T> = {
   generate: (sourceId: string, cueIds: string[]) => Promise<T[]>;
   /** 失敗を利用者向けの文にする。毎回同じ関数を渡す。 */
   describeError: (error: unknown) => string;
-  /** 1 分の上限で待っている間に出す文。 */
-  waitingMessage: string;
   /** AI を使ったあとに呼ぶ（今日の使用回数を読み直す）。毎回同じ関数を渡す。 */
   onUsed: () => void;
 };
 
 /**
  * オンのとき、保存済みの分を読み、まだ無い行を今の行から 20 行ずつ頼む。
- * 1 分の上限に当たったら少し待って頼み直し、それ以外の失敗では止めて notice に理由を出す。
+ * 1 分の上限に当たったら waiting を true にして少し待って頼み直し、それ以外の失敗では止めて notice に理由を出す。
+ * 待ちはエラーではないので、notice（赤い枠）には入れない（issue #68）。
  */
 export function useAiLines<T extends { cue_id: string }>({
   enabled,
@@ -79,12 +78,12 @@ export function useAiLines<T extends { cue_id: string }>({
   list,
   generate,
   describeError,
-  waitingMessage,
   onUsed,
 }: AiLinesOptions<T>) {
   const [items, setItems] = useState<Map<string, T>>(() => new Map());
   const [pendingIds, setPendingIds] = useState<Set<string>>(() => new Set());
   const [notice, setNotice] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState(false);
 
   useEffect(() => {
     if (!enabled || cues === null) {
@@ -137,10 +136,10 @@ export function useAiLines<T extends { cue_id: string }>({
           }
           if (error instanceof ApiError && error.code === "AI_RATE_LIMITED") {
             // 1 分の上限。少し待って同じ行を頼み直す。
-            setNotice(waitingMessage);
+            setWaiting(true);
             await new Promise((resolve) => window.setTimeout(resolve, RATE_LIMIT_WAIT_MS));
             if (!cancelled) {
-              setNotice(null);
+              setWaiting(false);
             }
             continue;
           }
@@ -156,8 +155,23 @@ export function useAiLines<T extends { cue_id: string }>({
     return () => {
       cancelled = true;
       setPendingIds(new Set());
+      setWaiting(false);
     };
-  }, [enabled, cues, sourceId, currentIndexRef, list, generate, describeError, waitingMessage, onUsed]);
+  }, [enabled, cues, sourceId, currentIndexRef, list, generate, describeError, onUsed]);
 
-  return { items, pendingIds, notice };
+  return { items, pendingIds, notice, waiting };
+}
+
+/**
+ * AI が混み合って待っているとき、「待っています」を出す行を 1 つ選ぶ（issue #68）。
+ * 頼んでいる行のうち最初の行（今の行にいちばん近い）にする。読みと訳の両方が待っていたら、読みの方を使う。
+ */
+export function waitingCueId(...pendingSets: (Set<string> | null)[]): string | null {
+  for (const pending of pendingSets) {
+    const first = pending?.values().next().value;
+    if (first !== undefined) {
+      return first;
+    }
+  }
+  return null;
 }

@@ -822,7 +822,12 @@ body {
   border: 0;
 }
 
-.cue-panel .hint {
+/* 見出しと字幕の一覧の間。AI の回数やエラーがあれば、その下に一覧が来る（issue #68）。 */
+.cue-panel-head {
+  margin-bottom: 12px;
+}
+
+.cue-panel .notice {
   margin: 0 0 12px;
 }
 
@@ -1437,14 +1442,23 @@ a.button-secondary {
   left: 19px;
 }
 
-/* AI の読みは目安であることを、オンのときだけ一言出す。 */
-.kana-note {
-  margin: 0;
-  padding: 8px 10px;
-  border-radius: 10px;
+/* 今日の AI の使用回数。字幕を読む邪魔にならないよう、右端に小さく出す（issue #68）。
+   上限の 8 割をこえたら琥珀色、上限に達したら赤にする。 */
+.ai-usage {
+  margin: -4px 0 8px;
   font-size: 0.8rem;
-  color: #6b5300;
-  background: #fff8e1;
+  font-weight: 700;
+  text-align: right;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-usage.is-near {
+  color: #9a5b00;
+}
+
+.ai-usage.is-full {
+  color: var(--color-red);
 }
 
 /* 読みを振るときは、上に読みを置く場所を空けるため、行の間を広げる（issue #49）。

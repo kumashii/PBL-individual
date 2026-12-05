@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { AiUsageCounter } from "@/components/AiUsageCounter";
 import { CueList } from "@/components/CueList";
 import { useVocabulary } from "@/components/VocabularyProvider";
 import { WordPopup, type SaveState, type WordLookup } from "@/components/WordPopup";
@@ -21,7 +22,7 @@ import {
   type SourceDetail,
   type SubtitleCue,
 } from "@/lib/api";
-import { useAiLines, useStoredSwitch } from "@/lib/aiLines";
+import { useAiLines, useStoredSwitch, waitingCueId } from "@/lib/aiLines";
 import { findCurrentCueIndex } from "@/lib/cues";
 import { formatDefinition, normalizeClickedWord } from "@/lib/dictionary";
 
@@ -105,7 +106,6 @@ export function StudyView({ sourceId, targetCueId }: Props) {
     list: listKatakana,
     generate: generateKatakana,
     describeError: describeKanaError,
-    waitingMessage: "AI が混み合っているので、少し待ってから続きの読みを作ります。",
     onUsed: refreshAiUsage,
   });
   const translation = useAiLines({
@@ -116,7 +116,6 @@ export function StudyView({ sourceId, targetCueId }: Props) {
     list: listTranslations,
     generate: generateTranslations,
     describeError: describeTranslationError,
-    waitingMessage: "AI が混み合っているので、少し待ってから続きの訳を作ります。",
     onUsed: refreshAiUsage,
   });
 
@@ -254,12 +253,8 @@ export function StudyView({ sourceId, targetCueId }: Props) {
               </button>
             </div>
           </div>
-          {kanaOn || translationOn ? (
-            <p className="kana-note">
-              {describeAiNote(kanaOn, translationOn)}
-              {aiUsage ? `　今日の AI 使用: ${aiUsage.used} / ${aiUsage.limit} 回` : null}
-            </p>
-          ) : null}
+          {/* 字幕を読むことに集中できるよう、AI の回数は右端に小さく出すだけにする（issue #68）。 */}
+          {(kanaOn || translationOn) && aiUsage ? <AiUsageCounter usage={aiUsage} /> : null}
           {kanaOn && kana.notice ? (
             <p className="notice notice-error" role="alert">
               {kana.notice}
@@ -270,11 +265,6 @@ export function StudyView({ sourceId, targetCueId }: Props) {
               {translation.notice}
             </p>
           ) : null}
-          <p className="hint">
-            {videoId !== null
-              ? "行を押すと、そのセリフから再生します。単語を押すと、意味が出ます。"
-              : "単語を押すと、意味が出ます。"}
-          </p>
           <CueList
             cues={loaded.cues}
             currentIndex={currentIndex}
@@ -287,6 +277,7 @@ export function StudyView({ sourceId, targetCueId }: Props) {
             showTranslation={translationOn}
             translations={translation.items}
             translationPendingIds={translation.pendingIds}
+            waitingCueId={waitingCueId(kanaOn && kana.waiting ? kana.pendingIds : null, translationOn && translation.waiting ? translation.pendingIds : null)}
           />
         </section>
       </div>
@@ -331,16 +322,6 @@ function describeTranslationError(error: unknown): string {
 }
 
 // AI の読みや訳は目安であることを、オンにしているものに合わせて一言出す。
-function describeAiNote(kanaOn: boolean, translationOn: boolean): string {
-  if (kanaOn && translationOn) {
-    return "読みと訳は AI が作った目安です。ときどき誤りが混ざります。";
-  }
-  if (kanaOn) {
-    return "AI が作った、ネイティブの話し方に近い読みの目安です。ときどき誤りが混ざります。";
-  }
-  return "訳は AI が作った目安です。ときどき誤りが混ざります。";
-}
-
 function describeLoadError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === "NOT_FOUND" || error.code === "INVALID_REQUEST") {
