@@ -2,7 +2,7 @@
 
 字幕の取得は非公式の youtube-transcript-api を使う。ライブラリを差し替えるときは、
 このモジュールの中だけを直し、API の入出力は変えない（docs/design.md 4.1）。
-クラウドのサーバー（stg / 本番）からは YouTube に断られるので、そのときだけ Supadata に頼む（issue #54）。
+クラウドのサーバー（stg / 本番）からは YouTube に断られるので、そのときだけ Supadata に頼む（issue #54、#66）。
 """
 
 import json
@@ -23,6 +23,7 @@ from youtube_transcript_api import (
     TranscriptsDisabled,
     VideoUnavailable,
     VideoUnplayable,
+    YouTubeRequestFailed,
     YouTubeTranscriptApi,
 )
 
@@ -135,11 +136,13 @@ def fetch_english_transcript(video_id: str) -> list[ParsedCue]:
         fetched = transcript.fetch()
     except TranscriptUnavailable:
         raise
-    except RequestBlocked as exc:
+    except (RequestBlocked, YouTubeRequestFailed) as exc:
         # クラウドの IP だと断られる。キーがあれば Supadata に頼む（手元では家庭の回線なので、ここに来ない）。
+        # 断られ方は RequestBlocked のほか、YouTube がエラーの応答を返す YouTubeRequestFailed もある（issue #66）。
         logger.warning("transcript blocked: video_id=%s reason=%s", video_id, type(exc).__name__)
         if not supadata.is_configured():
-            raise TranscriptUnavailable(MESSAGE_BLOCKED) from exc
+            message = MESSAGE_BLOCKED if isinstance(exc, RequestBlocked) else MESSAGE_GENERIC
+            raise TranscriptUnavailable(message) from exc
         return _fetch_with_supadata(video_id)
     except CouldNotRetrieveTranscript as exc:
         logger.warning(
