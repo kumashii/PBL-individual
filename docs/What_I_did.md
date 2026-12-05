@@ -666,11 +666,11 @@
 - **つまずいたこと**:
   なし。
 
-## リリース PR のテンプレートと、本番環境の docs（PR #未定）
+## リリース PR のテンプレートと、本番環境の docs（PR #70）
 
 - **日付**: 2026-12-06
 - **issue**: [#8](https://github.com/kumashii/PBL-individual/issues/8)
-- **プルリクエスト**: 未定
+- **プルリクエスト**: [#70](https://github.com/kumashii/PBL-individual/pull/70)
 - **何をしたか**:
   `dev` → `main` のリリース PR のテンプレート（`.github/PULL_REQUEST_TEMPLATE/release.md`）を作った。概要、含まれる変更、DB マイグレーション、環境変数の変更、マージ前後の確認を書く形で、最初のリリース PR #65 の説明をもとにした。設計書 1.2 に、stg と本番の置き場所（Vercel・Render・Neon のどれをどのブランチにつないでいるか）を表で書き、TBD-005 と秘密情報の置き方を直した（設計書 0.30、要件定義書 0.12）。あわせて、レポートの提出期限が 2026-12-09 に延びたことを、要件定義書・設計書・workflow-rules に書いた。
 - **追加したファイル**:
