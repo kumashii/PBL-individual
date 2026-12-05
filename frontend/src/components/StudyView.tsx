@@ -321,7 +321,6 @@ function describeTranslationError(error: unknown): string {
   return "日本語訳を作れませんでした。時間をおいて、もう一度オンにしてください。";
 }
 
-// AI の読みや訳は目安であることを、オンにしているものに合わせて一言出す。
 function describeLoadError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === "NOT_FOUND" || error.code === "INVALID_REQUEST") {

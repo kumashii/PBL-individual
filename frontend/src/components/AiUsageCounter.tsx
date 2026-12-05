@@ -1,6 +1,6 @@
 import type { AiUsage } from "@/lib/api";
 
-// 上限の 8 割をこえたら、回数の色を変えて気づけるようにする（issue #68）。
+// 上限の 8 割以上になったら、回数の色を変えて気づけるようにする（issue #68）。
 const AI_USAGE_NEAR_RATIO = 0.8;
 
 export function AiUsageCounter({ usage }: { usage: AiUsage }) {
