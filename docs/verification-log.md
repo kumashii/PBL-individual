@@ -986,3 +986,14 @@ Supadata は、この確認で 1 回使い、合わせて 4 回（月 100 回の
 | 処理をわざと壊す（英語の字幕が無いときと再生の制限でも Supadata に頼む） | 足した 2 件のテストが失敗した |
 
 手元は家庭の回線なので YouTube に断られず、画面からはこの道を通せない。上の動画を取り込み、ログに `via=supadata` が出ることは、stg では `dev` にマージしたあと、本番では `dev` から `main` へのリリースのあとに確かめる。
+
+### stg での取り込み（修正前のコード）
+
+2026-12-06 1:54（日本時間）、オーナーが stg で上の動画を取り込み、110 行の字幕が保存された。この時点で PR #67 はマージしておらず、stg の API は修正前のコードだった。stg の API（Render の `pbl-individual-api-stg`）のログは次のとおり。
+
+```
+transcript blocked: video_id=8R-sWjGS6GM reason=IpBlocked
+transcript fetched: video_id=8R-sWjGS6GM via=supadata language=en raw_cue_count=153 cue_count=110
+```
+
+`IpBlocked` は `RequestBlocked` の一種で、修正前から Supadata に頼んでいた断られ方である。stg で Supadata のキーと仕組みが働くことは確かめられたが、今回直した `YouTubeRequestFailed` の道は通っていない。この断られ方が起きるかは YouTube 次第で、わざと起こせないので、自動テストで確かめたことをもって代える。
