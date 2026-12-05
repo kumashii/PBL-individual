@@ -628,7 +628,7 @@
 - **つまずいたこと**:
   ログイン画面の HTML にはアイコンの指定が出ていたのに、ログインせずに `icon.svg` を取ると、ログイン画面へ転送されていた。ログインの見張り（`proxy.ts`）が、`favicon.ico` 以外のファイルをすべて確かめていたためで、アイコンの 2 つのファイルを外して直した。また、本番用のビルドを手元で試すとき、手元の `.next` は動いている開発サーバーと共有しているので、壊さないようコピーした場所でビルドした。テストでは、jsdom の上だと `import.meta.url` がファイルの住所にならず、アイコンのファイルを読めなかったので、テストを走らせる場所から指すようにした。
 
-## YouTube の別の断られ方でも Supadata に頼む（PR #67）
+## YouTube の別の断られ方でも Supadata に頼む（PR #67、マージ済み、2026-12-06）
 
 - **日付**: 2026-12-06
 - **issue**: [#66](https://github.com/kumashii/PBL-individual/issues/66)
@@ -646,3 +646,22 @@
   `docker compose exec backend pytest`（`381 passed, 1 warning`。`test_supadata.py` に 7 件追加。`YouTubeRequestFailed` でキーがあれば Supadata が呼ばれること、キーが無ければこれまでと同じ文が出ること、動画が無い・字幕が無効・英語の字幕が無い・再生の制限・通信の失敗では呼ばれないこと。前からあった「動画が無いときは呼ばない」の 1 件は、新しいテストにまとめた）が通ることを確認した。処理を 4 通りわざと壊し、どれもテストが失敗することを確かめた。フロントエンドは変えていない。手元は家庭の回線で YouTube に断られないので、取り込み（ログに `via=supadata` が出ること）は、stg では `dev` にマージしたあと、本番では `main` へのリリースのあとに確かめる。詳細は [`docs/verification-log.md`](./verification-log.md) の「YouTube の別の断られ方でも Supadata に頼む（issue #66）」を参照。
 - **つまずいたこと**:
   なし。原因は issue に書かれていたログ（`reason=YouTubeRequestFailed` があり、`via=supadata` が無い）から、そのまま突き止められた。
+
+## 学習画面の字幕の欄の上まわりを整える（PR #未定）
+
+- **日付**: 2026-12-06
+- **issue**: [#68](https://github.com/kumashii/PBL-individual/issues/68)
+- **プルリクエスト**: 未定
+- **何をしたか**:
+  学習画面の字幕の欄の上にあった、黄色い注意書きの帯、AI が混み合ったときの赤い帯（カタカナと日本語訳の両方がオンだと 2 つ）、灰色の操作説明をやめた。今日の AI の使用回数は、スイッチの下の右端に `AI 12/800` と小さく出す（上限の 8 割で琥珀色、上限で赤）。混み合ったときは、頼んでいる最初の行に「AI が混み合っているので、少し待っています…」と 1 つだけ出す。上限に達した・つながらないなど本当に失敗したときは、これまでどおり赤い帯で出す。見せ方は、オーナーがモックの 3 案から「AI の回数を右端に小さく出し、操作説明は消す」形を選んだ。AI の「目安です」の注意書きも、オーナーの判断で消したので、要件定義書（0.11）から外した。設計書（0.29）も更新した。このファイルでは、PR #67 の節をマージ済みに直した。
+- **追加したファイル**:
+  - `frontend/src/components/AiUsageCounter.tsx`、`frontend/src/components/AiUsageCounter.test.tsx`、`frontend/src/lib/aiLines.test.ts`
+- **変更したファイル**:
+  - `frontend/src/lib/aiLines.ts`、`frontend/src/components/CueList.tsx`、`frontend/src/components/CueList.test.tsx`、`frontend/src/components/StudyView.tsx`、`frontend/src/app/globals.css`
+  - `docs/requirements.md`、`docs/design.md`、`docs/verification-log.md`、`docs/What_I_did.md`
+- **なぜ**:
+  字幕の上の情報が目立ちすぎて、字幕を読むことに集中しにくかったため（issue #68）。混み合いは少し待てば続くので、エラーと同じ赤い帯で出すと、壊れたように見えていた。
+- **どう確かめたか**:
+  `npx tsc --noEmit` と `npx vitest run`（`44 passed`。7 件追加。混み合いでは待ちになり赤い帯の文は出ないこと、本当の失敗ではエラーの文が出ること、待ちの文は読みと訳の両方が待っていても 1 行にだけ出ること、回数の色が 8 割と上限で変わること）が通ることを確認した。処理を 4 通りわざと壊し、どれもテストが失敗することを確かめた。PC とスマホの幅での見た目は、オーナーに確かめてもらう。詳細は [`docs/verification-log.md`](./verification-log.md) の「学習画面の字幕の欄の上まわり（issue #68）」を参照。
+- **つまずいたこと**:
+  なし。
