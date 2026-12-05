@@ -965,3 +965,35 @@ Supadata は、この確認で 1 回使い、合わせて 4 回（月 100 回の
 | 幅 420px | 上の帯の 1 段目に、クマとアプリ名とログアウトが並んだ |
 
 ブラウザのタブに実際に出る見た目と、スマホのホーム画面への追加は、Claude in Chrome では写せない。stg に入ったあと、オーナーが確かめる（ブラウザの保存が古いと変わらないことがあるので、再読み込みも試す）。
+
+## 2026-12-06 YouTube の別の断られ方でも Supadata に頼む（issue #66、`fix/66-youtube-request-failed`）
+
+`dev` から切ったブランチで、YouTube が `YouTubeRequestFailed` で断ったときも Supadata に頼むようにしたことを、自動テストで確認した。
+
+### きっかけ
+
+2026-12-06 0:22（日本時間）、本番で `https://www.youtube.com/watch?v=8R-sWjGS6GM` を取り込むと失敗した（オーナーの確認）。本番 API のログは `transcript unavailable: video_id=8R-sWjGS6GM reason=YouTubeRequestFailed` で、`via=supadata` が無く、Supadata は呼ばれていなかった。
+
+### 結果
+
+| 確認 | 結果 |
+|------|------|
+| `docker compose exec backend pytest` | `381 passed, 1 warning`（`test_supadata.py` に 7 件追加、重なった 1 件を新しいテストにまとめた） |
+| `YouTubeRequestFailed` で、キーがあるとき | Supadata が 1 回呼ばれ、字幕が一文ずつの行で返る |
+| `YouTubeRequestFailed` で、キーが無いとき | Supadata を呼ばず、これまでと同じ「YouTube から字幕を取得できませんでした。…」が出る |
+| 動画が無い・字幕が無効・英語の字幕が無い・再生の制限・通信そのものの失敗 | これまでどおり Supadata を呼ばない |
+| 処理をわざと壊す（`RequestBlocked` だけに戻す、キーが無いときの文を「一時的に制限」にする、通信の失敗でも Supadata に頼む） | 3 通りすべてで、テストが失敗した |
+| 処理をわざと壊す（英語の字幕が無いときと再生の制限でも Supadata に頼む） | 足した 2 件のテストが失敗した |
+
+手元は家庭の回線なので YouTube に断られず、画面からはこの道を通せない。上の動画を取り込み、ログに `via=supadata` が出ることは、stg では `dev` にマージしたあと、本番では `dev` から `main` へのリリースのあとに確かめる。
+
+### stg での取り込み（修正前のコード）
+
+2026-12-06 1:54（日本時間）、オーナーが stg で上の動画を取り込み、110 行の字幕が保存された。この時点で PR #67 はマージしておらず、stg の API は修正前のコードだった。stg の API（Render の `pbl-individual-api-stg`）のログは次のとおり。
+
+```
+transcript blocked: video_id=8R-sWjGS6GM reason=IpBlocked
+transcript fetched: video_id=8R-sWjGS6GM via=supadata language=en raw_cue_count=153 cue_count=110
+```
+
+`IpBlocked` は `RequestBlocked` の一種で、修正前から Supadata に頼んでいた断られ方である。stg で Supadata のキーと仕組みが働くことは確かめられたが、今回直した `YouTubeRequestFailed` の道は通っていない。この断られ方が起きるかは YouTube 次第で、わざと起こせないので、自動テストで確かめたことをもって代える。

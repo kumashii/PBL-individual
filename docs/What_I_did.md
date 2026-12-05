@@ -611,7 +611,7 @@
 
 - **日付**: 2026-11-29
 - **issue**: [#62](https://github.com/kumashii/PBL-individual/issues/62)
-- **プルリクエスト**: [#64](https://github.com/kumashii/PBL-individual/pull/64)
+- **プルリクエスト**: [#64](https://github.com/kumashii/PBL-individual/pull/64)（マージ済み、2026-11-30）
 - **何をしたか**:
   アプリのアイコンを、ヘッドホンをした茶色のクマの顔（ヘッドホンはアプリの緑）にした。元の絵を SVG（`frontend/src/app/icon.svg`）で描き、Next.js の決まりに沿って `app/` に置いて、ブラウザのタブに出るようにした。ホーム画面に追加したとき用の `apple-icon.png`（180px、白い地）と、古いブラウザ用の `favicon.ico`（16・32・48px）は、元の絵からスクリプト（`frontend/scripts/make-icons.mjs`）で作った。ヘッダーとメニューには、同じ絵を部品 `AppMark` で出す。メニューを開いたときはアプリ名の左に、畳んだときは左上に（これまでの緑の地の「英」の代わりに）出し、ログインしていないときのヘッダーにも出す。ログインしていないとアイコンのファイルまでログイン画面へ回されていたので、`proxy.ts` で確かめない対象に足した。絵柄は、オーナーがモックで記号の案とキャラクターの案を見たうえでクマを選び、クマ 10 通りの中からヘッドホンのクマに決めた。設計書（0.27）を更新した。このファイルでは、PR #63 の節をマージ済みに直した。
 - **追加したファイル**:
@@ -627,3 +627,22 @@
   `npm test`（Vitest、`37 passed`。5 件追加。部品の絵が `icon.svg` と同じであること、飾りとして読み上げないこと、PNG が 180px・ICO が 16・32・48px であること、ログイン前のヘッダーとメニュー（開いた状態の名前の横、畳んだときのボタン）にマークが出ること）、型チェック（`tsc --noEmit`）、本番用のビルド（`next build`）、`docker compose exec backend pytest`（`375 passed, 1 warning`。バックエンドは変えていない）が通ることを確認した。処理を 5 通りわざと壊し、どれもテストが失敗することを確かめた。Claude in Chrome で手元の画面を見て、メニューの開いた状態・畳んだ状態・狭い幅でのクマの出方と、3 つのアイコンのファイルがログインなしで返ることを確かめた。タブとホーム画面での実際の見え方は、stg でオーナーが確かめる。詳細は [`docs/verification-log.md`](./verification-log.md) の「アプリのアイコン（issue #62）」を参照。
 - **つまずいたこと**:
   ログイン画面の HTML にはアイコンの指定が出ていたのに、ログインせずに `icon.svg` を取ると、ログイン画面へ転送されていた。ログインの見張り（`proxy.ts`）が、`favicon.ico` 以外のファイルをすべて確かめていたためで、アイコンの 2 つのファイルを外して直した。また、本番用のビルドを手元で試すとき、手元の `.next` は動いている開発サーバーと共有しているので、壊さないようコピーした場所でビルドした。テストでは、jsdom の上だと `import.meta.url` がファイルの住所にならず、アイコンのファイルを読めなかったので、テストを走らせる場所から指すようにした。
+
+## YouTube の別の断られ方でも Supadata に頼む（PR #67）
+
+- **日付**: 2026-12-06
+- **issue**: [#66](https://github.com/kumashii/PBL-individual/issues/66)
+- **プルリクエスト**: [#67](https://github.com/kumashii/PBL-individual/pull/67)
+- **何をしたか**:
+  本番で YouTube の字幕を取り込むと失敗し、Supadata にも回っていなかった。YouTube の断り方が、これまで Supadata に回していた `RequestBlocked` ではなく `YouTubeRequestFailed`（YouTube がエラーの応答を返す）だったため。`backend/app/services/youtube_transcript.py` で、`YouTubeRequestFailed` のときも Supadata に頼むようにした。キーが無いときは、これまでと同じ「字幕を取得できませんでした」の文を返す。動画が無い・字幕が無効など理由がはっきりした断りと、通信そのものの失敗では、これまでどおり頼まない。設計書（0.28）を更新した。このファイルでは、PR #64 の節をマージ済みに直した。
+- **追加したファイル**:
+  - なし
+- **変更したファイル**:
+  - `backend/app/services/youtube_transcript.py`、`backend/tests/test_supadata.py`
+  - `docs/design.md`、`docs/verification-log.md`、`docs/What_I_did.md`
+- **なぜ**:
+  本番（クラウドのサーバー）で YouTube の字幕を取り込めるようにするため（issue #66、#54 の続き）。通信そのものの失敗（つながらない、30 秒待っても返らない）は、issue では「検討する」としていた。YouTube に断られたのではなく、すでに 30 秒待ったあとにさらに Supadata を待たせることになるので、今回は頼まないことにした。本番でこの失敗が続くようなら、別に考える。
+- **どう確かめたか**:
+  `docker compose exec backend pytest`（`381 passed, 1 warning`。`test_supadata.py` に 7 件追加。`YouTubeRequestFailed` でキーがあれば Supadata が呼ばれること、キーが無ければこれまでと同じ文が出ること、動画が無い・字幕が無効・英語の字幕が無い・再生の制限・通信の失敗では呼ばれないこと。前からあった「動画が無いときは呼ばない」の 1 件は、新しいテストにまとめた）が通ることを確認した。処理を 4 通りわざと壊し、どれもテストが失敗することを確かめた。フロントエンドは変えていない。手元は家庭の回線で YouTube に断られないので、取り込み（ログに `via=supadata` が出ること）は、stg では `dev` にマージしたあと、本番では `main` へのリリースのあとに確かめる。詳細は [`docs/verification-log.md`](./verification-log.md) の「YouTube の別の断られ方でも Supadata に頼む（issue #66）」を参照。
+- **つまずいたこと**:
+  なし。原因は issue に書かれていたログ（`reason=YouTubeRequestFailed` があり、`via=supadata` が無い）から、そのまま突き止められた。
