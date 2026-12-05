@@ -665,3 +665,21 @@
   `npx tsc --noEmit` と `npx vitest run`（`44 passed`。7 件追加。混み合いでは待ちになり赤い帯の文は出ないこと、本当の失敗ではエラーの文が出ること、待ちの文は読みと訳の両方が待っていても 1 行にだけ出ること、回数の色が 8 割と上限で変わること）が通ることを確認した。処理を 4 通りわざと壊し、どれもテストが失敗することを確かめた。PC とスマホの幅での見た目は、オーナーに確かめてもらう。詳細は [`docs/verification-log.md`](./verification-log.md) の「学習画面の字幕の欄の上まわり（issue #68）」を参照。
 - **つまずいたこと**:
   なし。
+
+## リリース PR のテンプレートと、本番環境の docs（PR #未定）
+
+- **日付**: 2026-12-06
+- **issue**: [#8](https://github.com/kumashii/PBL-individual/issues/8)
+- **プルリクエスト**: 未定
+- **何をしたか**:
+  `dev` → `main` のリリース PR のテンプレート（`.github/PULL_REQUEST_TEMPLATE/release.md`）を作った。概要、含まれる変更、DB マイグレーション、環境変数の変更、マージ前後の確認を書く形で、最初のリリース PR #65 の説明をもとにした。設計書 1.2 に、stg と本番の置き場所（Vercel・Render・Neon のどれをどのブランチにつないでいるか）を表で書き、TBD-005 と秘密情報の置き方を直した（設計書 0.30、要件定義書 0.12）。あわせて、レポートの提出期限が 2026-12-09 に延びたことを、要件定義書・設計書・workflow-rules に書いた。
+- **追加したファイル**:
+  - `.github/PULL_REQUEST_TEMPLATE/release.md`
+- **変更したファイル**:
+  - `docs/requirements.md`、`docs/design.md`、`docs/workflow-rules.md`、`docs/verification-log.md`、`docs/What_I_did.md`
+- **なぜ**:
+  #8 の「やること」のうち、リリース PR のテンプレートが残っていたため。本番環境は 2026-12-03 に作ったが、docs は「本番の構成は決まったら追記する」のままだった。
+- **どう確かめたか**:
+  docs とテンプレートだけの変更で、コードは変えていない。Render の本番の API の設定（ブランチが `main`、自動デプロイが「コミットのたび」）を管理画面で確かめた。`main` に push したときに本番に自動で入ることは、次のリリース PR で確かめる。詳細は [`docs/verification-log.md`](./verification-log.md) の「本番の自動デプロイの設定（#8）」を参照。
+- **つまずいたこと**:
+  なし。
