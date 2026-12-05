@@ -670,7 +670,7 @@
 
 - **日付**: 2026-12-06
 - **issue**: [#8](https://github.com/kumashii/PBL-individual/issues/8)
-- **プルリクエスト**: [#70](https://github.com/kumashii/PBL-individual/pull/70)
+- **プルリクエスト**: [#70](https://github.com/kumashii/PBL-individual/pull/70)（マージ済み、2026-12-06）
 - **何をしたか**:
   `dev` → `main` のリリース PR のテンプレート（`.github/PULL_REQUEST_TEMPLATE/release.md`）を作った。概要、含まれる変更、DB マイグレーション、環境変数の変更、マージ前後の確認を書く形で、最初のリリース PR #65 の説明をもとにした。設計書 1.2 に、stg と本番の置き場所（Vercel・Render・Neon のどれをどのブランチにつないでいるか）を表で書き、TBD-005 と秘密情報の置き方を直した（設計書 0.30、要件定義書 0.12）。あわせて、レポートの提出期限が 2026-12-09 に延びたことを、要件定義書・設計書・workflow-rules に書いた。
 - **追加したファイル**:
@@ -683,3 +683,23 @@
   docs とテンプレートだけの変更で、コードは変えていない。Render の本番の API の設定（ブランチが `main`、自動デプロイが「コミットのたび」）を管理画面で確かめた。`main` に push したときに本番に自動で入ることは、次のリリース PR で確かめる。詳細は [`docs/verification-log.md`](./verification-log.md) の「本番の自動デプロイの設定（#8）」を参照。
 - **つまずいたこと**:
   なし。
+
+## 大事な流れを 1 本だけ E2E で確かめる（PR #PRNUM）
+
+- **日付**: 2026-12-06
+- **issue**: [#40](https://github.com/kumashii/PBL-individual/issues/40)
+- **プルリクエスト**: [#PRNUM](https://github.com/kumashii/PBL-individual/pull/PRNUM)
+- **何をしたか**:
+  Playwright で、動いている stg を相手に、ログイン → 字幕ファイルの取り込み → 学習画面 → 単語（`window`）を押して意味を出す → 単語帳に保存 → 単語帳に出る、を 1 本の E2E にした。`e2e/` に、`frontend/` とは別の `package.json` で置いた。字幕ファイルは、自分で書いた短い英文 3 行（`e2e/fixtures/e2e-sample.srt`）。ログインは本物の Neon Auth、辞書も本物を使い、カタカナと日本語訳はオンにしない（オフであることも確かめる）。ログインの値は GitHub Secrets の `E2E_USER_EMAIL` / `E2E_USER_PASSWORD` から読み、空ならスキップにした。Render の起動待ちに合わせ、API を待つ所は 2 分、1 本は 5 分まで待つ。最後に、保存した単語と取り込んだ字幕を消す。前の回の残りも始めに消す。字幕を消す API が無かったので、`DELETE /api/sources/{source_id}` をバックエンドに足した（字幕の行・読み・訳は一緒に消え、単語帳の語は出典だけ空にして残す）。GitHub Actions（`.github/workflows/e2e.yml`）で、`dev` / `main` 向けの PR と手動のときに走らせる。設計書（0.31）・workflow-rules（0.12）・README を更新した。このファイルでは、PR #70 の節をマージ済みに直した。
+- **追加したファイル**:
+  - `e2e/package.json`、`e2e/package-lock.json`、`e2e/tsconfig.json`、`e2e/.gitignore`、`e2e/playwright.config.ts`、`e2e/tests/study-flow.spec.ts`、`e2e/fixtures/e2e-sample.srt`
+  - `.github/workflows/e2e.yml`
+- **変更したファイル**:
+  - `backend/app/api/sources.py`、`backend/app/services/sources.py`、`backend/app/schemas.py`、`backend/tests/test_sources.py`、`backend/tests/test_auth.py`
+  - `README.md`、`docs/design.md`、`docs/workflow-rules.md`、`docs/verification-log.md`、`docs/What_I_did.md`
+- **なぜ**:
+  字幕の取り込みから単語の保存までを、手で何度も確かめていたため（issue #40 の着手の条件）。オーナーの指示で、相手を stg、ログインと辞書を本物にした。
+- **どう確かめたか**:
+  `docker compose exec backend pytest`（`386 passed, 1 warning`。5 件追加。字幕を消すと字幕の行が消えて単語帳の語は出典だけ空になること、無い ID・他人の ID は 404 で消えないこと、UUID でない ID は 400、通行証なしは 401）が通ることを確認した。削除の処理を 2 通りわざと壊し、どちらもテストが失敗することを確かめた。E2E は、ログインの値を渡さないとスキップになること（`1 skipped`）、無いアカウントで stg にログインすると「ログインできませんでした: メールアドレスかパスワードが違います。」で失敗することを、手元から確かめた。GitHub Secrets がまだ無いので、流れを最後まで通すこと、わざと壊すと失敗することは、まだ確かめていない。詳細は [`docs/verification-log.md`](./verification-log.md) の「E2E（issue #40）」を参照。
+- **つまずいたこと**:
+  失敗したときに Playwright が残す `error-context.md` に、入力欄の値としてパスワードがそのまま書かれていた。trace と HTML のレポートを作らず、CI では `test-results/` をアップロードしないことにした。ログインの失敗を見分けるのに `role="alert"` を使うと、Next.js の画面移動の読み上げ欄（これも `role="alert"`）に当たり、空の文で失敗したので、アプリの赤い帯（`.notice-error`）を見るようにした。

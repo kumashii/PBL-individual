@@ -123,6 +123,9 @@ curl -fsS -F file=@backend/tests/fixtures/sample.srt http://localhost:8000/api/s
 
 # ソースと字幕を取得する（{source_id} は上の応答の id）
 curl -fsS http://localhost:8000/api/sources/{source_id}
+
+# ソースを消す（字幕の行も消える。単語帳の語は残る）
+curl -fsS -X DELETE http://localhost:8000/api/sources/{source_id}
 ```
 
 トップページ http://localhost:3000 からも、URL の入力とファイルの選択で同じ取り込みができます。成功すると件数が表示され、一覧に追加されます。
@@ -215,6 +218,22 @@ npm test
 - フロントエンド: 型チェック（`npx tsc --noEmit`）、自動テスト（`npm test`。Vitest）、ビルド（`npx next build`）
 
 本物の秘密は使いません。ビルドにはダミーのログイン設定を渡しています。
+
+### E2E（Playwright）
+
+大事な流れを 1 本だけ、動いている stg（https://pbl-individual-stg.vercel.app）を相手に、ブラウザを自動で操作して確かめます（issue #40）。ログイン → 字幕ファイルの取り込み → 学習画面 → 単語の意味 → 単語帳に保存 → 単語帳に出る、の順です。取り込んだ字幕と保存した単語は、最後に消します。カタカナと日本語訳はオンにしません。
+
+```bash
+cd e2e
+npm ci
+npx playwright install chromium
+E2E_USER_EMAIL=... E2E_USER_PASSWORD=... npx playwright test
+```
+
+- ログインには、stg の Neon Auth に作った E2E 専用のアカウントを使います。値はリポジトリに書きません。指定しなければ、テストはスキップになります
+- 手元の Docker Compose を相手にするときは `E2E_BASE_URL=http://localhost:3000` を付けます（手元の Neon Auth に同じアカウントが要ります）
+- 失敗すると `e2e/test-results/` に画面などが残ります。入力したパスワードも書かれるので、人に渡さないでください
+- `dev` / `main` 向けの PR と手動で、GitHub Actions（`.github/workflows/e2e.yml`）でも走ります。GitHub Secrets の `E2E_USER_EMAIL` / `E2E_USER_PASSWORD` が空なら、スキップします
 
 ## 停止
 

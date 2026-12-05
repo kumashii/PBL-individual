@@ -1,0 +1,11 @@
+1
+00:00:01,000 --> 00:00:03,000
+Please open the window.
+
+2
+00:00:03,500 --> 00:00:06,000
+The morning air is fresh and cool.
+
+3
+00:00:06,500 --> 00:00:09,000
+Let's take a short walk together.

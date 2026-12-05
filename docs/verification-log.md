@@ -1029,3 +1029,28 @@ transcript fetched: video_id=8R-sWjGS6GM via=supadata language=en raw_cue_count=
 | `dev` → stg | PR #67・#69 のマージで、stg に自動で入った（stg の Render のログと画面で確認） |
 
 `main` への push で本番に自動で入ることは、次のリリース PR のマージで確かめる。Vercel の本番（`pbl-individual-prod`）のブランチの設定は、管理画面ではまだ見ていない。
+
+## 2026-12-06 E2E（issue #40、`feature/40-e2e`）
+
+### 確認内容
+
+- 字幕を消す API（`DELETE /api/sources/{source_id}`）の自動テスト
+- E2E が、ログインの値が無いときにスキップになること
+- E2E が、ログインできないときに失敗すること（stg を相手に、無いアカウントで 1 回だけ試した）
+
+### 結果
+
+| 確認 | 結果 |
+|------|------|
+| `docker compose exec backend pytest` | `386 passed, 1 warning`（5 件追加） |
+| 削除の処理をわざと壊す（消さずに成功を返す／他人のソースも消す） | どちらも `test_sources.py` が 1 件失敗する |
+| `cd e2e && npx tsc --noEmit` | 通る |
+| `npx playwright test`（`E2E_USER_EMAIL` / `E2E_USER_PASSWORD` なし） | `1 skipped` |
+| 同じく、存在しないアカウントの値を渡して stg を相手に | 3 秒ほどで失敗。理由は「ログインできませんでした: メールアドレスかパスワードが違います。」 |
+
+### 既知の問題・残っていること
+
+- GitHub Secrets の `E2E_USER_EMAIL` / `E2E_USER_PASSWORD` がまだ無い（2026-12-06 時点）。そのため、流れを最後まで通すこと、わざと壊すと失敗すること（issue #40 の完了条件）は、まだ確かめていない。オーナーが stg の Neon Auth に E2E 専用のアカウントを作り、Secrets に入れたあと、`dev` 向けの PR で走る回（`main` に入ったあとは Actions の「Run workflow」）で確かめる
+- 字幕を消す API は、この PR が `dev` に入って stg にデプロイされるまで、stg に無い。それまでの回では、取り込んだ字幕は消せず（405）、警告だけを残して続ける。次の回の始めに消える
+- PR で走る E2E は stg（`dev` の最新）を相手にするので、PR の変更そのものは確かめない
+- GitHub の手動実行（workflow_dispatch）のボタンは、workflow が既定ブランチ（`main`）に入るまで出ない。それまでは、`dev` 向けの PR を開くか、手元から `npx playwright test` で回す
