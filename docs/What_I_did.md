@@ -628,11 +628,11 @@
 - **つまずいたこと**:
   ログイン画面の HTML にはアイコンの指定が出ていたのに、ログインせずに `icon.svg` を取ると、ログイン画面へ転送されていた。ログインの見張り（`proxy.ts`）が、`favicon.ico` 以外のファイルをすべて確かめていたためで、アイコンの 2 つのファイルを外して直した。また、本番用のビルドを手元で試すとき、手元の `.next` は動いている開発サーバーと共有しているので、壊さないようコピーした場所でビルドした。テストでは、jsdom の上だと `import.meta.url` がファイルの住所にならず、アイコンのファイルを読めなかったので、テストを走らせる場所から指すようにした。
 
-## YouTube の別の断られ方でも Supadata に頼む（PR #未定）
+## YouTube の別の断られ方でも Supadata に頼む（PR #67）
 
 - **日付**: 2026-12-06
 - **issue**: [#66](https://github.com/kumashii/PBL-individual/issues/66)
-- **プルリクエスト**: #未定
+- **プルリクエスト**: [#67](https://github.com/kumashii/PBL-individual/pull/67)
 - **何をしたか**:
   本番で YouTube の字幕を取り込むと失敗し、Supadata にも回っていなかった。YouTube の断り方が、これまで Supadata に回していた `RequestBlocked` ではなく `YouTubeRequestFailed`（YouTube がエラーの応答を返す）だったため。`backend/app/services/youtube_transcript.py` で、`YouTubeRequestFailed` のときも Supadata に頼むようにした。キーが無いときは、これまでと同じ「字幕を取得できませんでした」の文を返す。動画が無い・字幕が無効など理由がはっきりした断りと、通信そのものの失敗では、これまでどおり頼まない。設計書（0.28）を更新した。このファイルでは、PR #64 の節をマージ済みに直した。
 - **追加したファイル**:
