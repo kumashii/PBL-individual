@@ -978,10 +978,11 @@ Supadata は、この確認で 1 回使い、合わせて 4 回（月 100 回の
 
 | 確認 | 結果 |
 |------|------|
-| `docker compose exec backend pytest` | `379 passed, 1 warning`（`test_supadata.py` に 5 件追加、重なった 1 件を新しいテストにまとめた） |
+| `docker compose exec backend pytest` | `381 passed, 1 warning`（`test_supadata.py` に 7 件追加、重なった 1 件を新しいテストにまとめた） |
 | `YouTubeRequestFailed` で、キーがあるとき | Supadata が 1 回呼ばれ、字幕が一文ずつの行で返る |
 | `YouTubeRequestFailed` で、キーが無いとき | Supadata を呼ばず、これまでと同じ「YouTube から字幕を取得できませんでした。…」が出る |
-| 動画が無い・字幕が無効・通信そのものの失敗 | これまでどおり Supadata を呼ばない |
+| 動画が無い・字幕が無効・英語の字幕が無い・再生の制限・通信そのものの失敗 | これまでどおり Supadata を呼ばない |
 | 処理をわざと壊す（`RequestBlocked` だけに戻す、キーが無いときの文を「一時的に制限」にする、通信の失敗でも Supadata に頼む） | 3 通りすべてで、テストが失敗した |
+| 処理をわざと壊す（英語の字幕が無いときと再生の制限でも Supadata に頼む） | 足した 2 件のテストが失敗した |
 
-手元は家庭の回線なので YouTube に断られず、画面からはこの道を通せない。stg と本番で上の動画を取り込み、ログに `via=supadata` が出ることは、マージしてデプロイされたあとに確かめる。
+手元は家庭の回線なので YouTube に断られず、画面からはこの道を通せない。上の動画を取り込み、ログに `via=supadata` が出ることは、stg では `dev` にマージしたあと、本番では `dev` から `main` へのリリースのあとに確かめる。

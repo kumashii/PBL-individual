@@ -3,6 +3,8 @@
 import pytest
 import requests
 from youtube_transcript_api import (
+    AgeRestricted,
+    NoTranscriptFound,
     RequestBlocked,
     TranscriptsDisabled,
     VideoUnavailable,
@@ -121,6 +123,8 @@ def test_request_failed_without_key_returns_generic_message(monkeypatch) -> None
     [
         (VideoUnavailable(VIDEO_ID), "動画が見つかりません"),
         (TranscriptsDisabled(VIDEO_ID), "字幕が無効"),
+        (NoTranscriptFound(VIDEO_ID, ["en"], None), "英語の字幕がありません"),
+        (AgeRestricted(VIDEO_ID), "再生の制限"),
         (requests.ConnectionError("network down"), "取得できませんでした"),
     ],
 )

@@ -643,6 +643,6 @@
 - **なぜ**:
   本番（クラウドのサーバー）で YouTube の字幕を取り込めるようにするため（issue #66、#54 の続き）。通信そのものの失敗（つながらない、30 秒待っても返らない）は、issue では「検討する」としていた。YouTube に断られたのではなく、すでに 30 秒待ったあとにさらに Supadata を待たせることになるので、今回は頼まないことにした。本番でこの失敗が続くようなら、別に考える。
 - **どう確かめたか**:
-  `docker compose exec backend pytest`（`379 passed, 1 warning`。`test_supadata.py` に 5 件追加。`YouTubeRequestFailed` でキーがあれば Supadata が呼ばれること、キーが無ければこれまでと同じ文が出ること、動画が無い・字幕が無効・通信の失敗では呼ばれないこと。前からあった「動画が無いときは呼ばない」の 1 件は、新しいテストにまとめた）が通ることを確認した。処理を 3 通りわざと壊し、どれもテストが失敗することを確かめた。フロントエンドは変えていない。手元は家庭の回線で YouTube に断られないので、stg と本番での取り込み（ログに `via=supadata` が出ること）は、マージしてデプロイされたあとに確かめる。詳細は [`docs/verification-log.md`](./verification-log.md) の「YouTube の別の断られ方でも Supadata に頼む（issue #66）」を参照。
+  `docker compose exec backend pytest`（`381 passed, 1 warning`。`test_supadata.py` に 7 件追加。`YouTubeRequestFailed` でキーがあれば Supadata が呼ばれること、キーが無ければこれまでと同じ文が出ること、動画が無い・字幕が無効・英語の字幕が無い・再生の制限・通信の失敗では呼ばれないこと。前からあった「動画が無いときは呼ばない」の 1 件は、新しいテストにまとめた）が通ることを確認した。処理を 4 通りわざと壊し、どれもテストが失敗することを確かめた。フロントエンドは変えていない。手元は家庭の回線で YouTube に断られないので、取り込み（ログに `via=supadata` が出ること）は、stg では `dev` にマージしたあと、本番では `main` へのリリースのあとに確かめる。詳細は [`docs/verification-log.md`](./verification-log.md) の「YouTube の別の断られ方でも Supadata に頼む（issue #66）」を参照。
 - **つまずいたこと**:
   なし。原因は issue に書かれていたログ（`reason=YouTubeRequestFailed` があり、`via=supadata` が無い）から、そのまま突き止められた。
