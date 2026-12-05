@@ -26,7 +26,16 @@ flowchart TB
 ### 1.2 稼働環境と構成
 
 - **ローカル開発（正とする構成）**: Docker Compose でフロントエンド、バックエンド、PostgreSQL の3コンテナを起動する。接続情報は `.env` で管理する。
-- **公開環境**: stg は、画面を Vercel、API を Render に置いて公開している（HTTPS）。公開しているので、ログインを必須とする（6.1）。本番として広く公開するかは未確定（要件定義書 TBD-005）で、決まったら構成を追記する。
+- **公開環境**: stg と本番を、画面は Vercel、API は Render、DB とログインは Neon に置いて公開している（HTTPS、#8）。公開しているので、ログインを必須とする（6.1）。利用者を広げるかは未確定（要件定義書 TBD-005）。
+
+  | | stg | 本番 |
+  |---|---|---|
+  | もとにするブランチ | `dev` | `main` |
+  | 画面（Vercel） | `pbl-individual-stg`（https://pbl-individual-stg.vercel.app） | `pbl-individual-prod`（https://pbl-individual-prod.vercel.app） |
+  | API（Render） | `pbl-individual-api-stg` | `pbl-individual-api-prod` |
+  | DB（Neon） | stg 用のプロジェクト | `pbl-individual-prod` |
+
+  どれもブランチに push されると自動でデプロイする。Render の API は、起動のたびに `alembic upgrade head` を流す。どのサービスも無料プランで、支払い方法は登録していない。Render の無料のサービスは 15 分使わないと止まり、次に開くと起動に約 1 分かかる。
 - **データベース**: PostgreSQL を採用する（2026-11-21 確定）。
 
 ### 1.3 データ更新方針
@@ -1118,7 +1127,7 @@ Response:
 
 - `.env` で管理し、`.gitignore` に `.env` を含める
 - リポジトリには `.env.example` のみを置く
-- stg の秘密情報は、Vercel と Render の環境変数に置く。本番として公開する場合の置き方は、TBD-005 が決まったら追記する
+- stg と本番の秘密情報は、それぞれの Vercel と Render の環境変数に置く。stg と本番で、DB・Neon Auth・API キーの値を分ける
 - Neon Auth の値（`NEON_AUTH_BASE_URL`、`NEON_AUTH_COOKIE_SECRET`）は、手元では `.env`、stg / 本番では Vercel と Render の環境変数に置く。`NEON_AUTH_COOKIE_SECRET` は秘密なので、会話やリポジトリに書かない
 
 ---
@@ -1540,7 +1549,7 @@ volumes:
 - backend コンテナは、起動時に `alembic upgrade head` を実行してから Uvicorn を起動する。起動中に手動で適用する場合は `docker compose exec backend alembic upgrade head` を使う
 - フロントエンドは、バックエンドの `GET /api/health` が成功してから起動する
 - 開発時はソースをマウントし、ホットリロードを有効にする
-- stg は Compose を使わず、Vercel と Render に置く。本番として公開する場合の構成は、TBD-005 が決まったら追記する
+- stg と本番は Compose を使わず、Vercel と Render に置く（1.2）
 
 ---
 
@@ -1602,11 +1611,11 @@ YouTube 字幕の取得（14.1）とファイル読み込み（14.2）は、こ�
 
 | ID | 設計上の扱い |
 |----|----------------|
-| TBD-001（提出期限） | 確定済み。レポート提出は 2026-12-03、発表はその翌週（2026-12-07 の週）。本設計の実装範囲は当面 MVP（FR-001〜FR-005）に留める。FR-010 はストレッチ、FR-011 / FR-012 のテーブル・API は本設計に含めるが、実装は MVP 後とする |
+| TBD-001（提出期限） | 確定済み。レポート提出は 2026-12-03 だったが、2026-12-09 に延びた。本設計の実装範囲は当面 MVP（FR-001〜FR-005）に留める。FR-010 はストレッチ、FR-011 / FR-012 のテーブル・API は本設計に含めるが、実装は MVP 後とする |
 | TBD-002（ログイン） | 確定（2026-11-22。必要、Neon Auth で実装する）。`users` テーブルと `user_id`、JWT の確認（6.1）を追加した（issue #37） |
 | TBD-003（和訳を MVP に含めるか） | 確定（2026-11-23）。MVP 後に入れた。`cue_translations`（2 章）と 3.9.1 の API を追加した（issue #52） |
 | TBD-004（ファイル読み込み方式でよいか） | 本設計では FR-002 を含む。不採用となった場合はアップロードAPIと `source_type=file` を外す |
-| TBD-005（公開するか） | 一部確定（2026-11-23）。開発の正はローカルの Docker Compose。stg は Vercel と Render で公開し、ログイン必須。本番として広く公開する場合の構成は追記する |
+| TBD-005（公開するか） | 一部確定（2026-11-23、2026-12-03）。開発の正はローカルの Docker Compose。stg と本番を Vercel と Render で公開し、ログイン必須（1.2）。利用者を広げるかは未確定 |
 
 PostgreSQL の採用は 2026-11-21 に確定した。画面の見た目は Duolingo を参考にする方針も、同日に確定した。
 
@@ -1694,3 +1703,4 @@ npm test
 | 0.27 | 2026-11-29 | Griff | アプリのアイコン（ヘッドホンをしたクマ）を追加（issue #62）。5.5 に「アプリのアイコン」（ファイル、作り方、出どころ）を追記。全画面の骨組み（5.1）のマーク、`proxy.ts` でアイコンを確かめないこと、モジュール（`AppMark`）、ディレクトリ構成を更新 |
 | 0.28 | 2026-12-06 | Griff | YouTube が `YouTubeRequestFailed` で断ったときも Supadata に頼むようにした（issue #66）。3.2 に、頼む断り方・頼まない断り方と、キーが無いときの文を追記 |
 | 0.29 | 2026-12-06 | Griff | 学習画面の字幕の欄の上まわりを整えた（issue #68）。AI の注意書きと操作説明をやめ、使用回数を右端の小さな `AI ◯/◯` にし、混み合いの待ちを赤い帯から行の中の 1 行に変えた |
+| 0.30 | 2026-12-06 | Griff | 本番環境の構成（1.2 の表）を書き、秘密情報の置き方（6.4）と TBD-005 を直した。レポートの提出期限が 2026-12-09 に延びたことを書いた（#8） |

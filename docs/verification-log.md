@@ -1015,3 +1015,17 @@ transcript fetched: video_id=8R-sWjGS6GM via=supadata language=en raw_cue_count=
 | 処理をわざと壊す（待ちでもエラーの文を出す、待っている行にも「作っています…」を出す、色を変える基準を 9 割にする、待ちを `role="alert"` にする） | 4 通りすべてで、テストが失敗した |
 
 学習画面はログインが要るので、PC とスマホの幅での見た目は、オーナーに確かめてもらう。
+
+## 2026-12-06 本番の自動デプロイの設定（#8、`docs/8-release-template`）
+
+#8 の完了条件「`main` にマージすると本番の URL で最新版が見られる」を確かめるための下調べ。
+
+### 結果
+
+| 確認 | 結果 |
+|------|------|
+| Render の本番の API（`pbl-individual-api-prod`）の設定 | ブランチは `main`、Auto-Deploy は「On Commit」（管理画面の Settings で確認） |
+| Render の本番のデプロイの記録 | 4 回とも、リリース PR #65 のマージのコミット（`bfbdc7f`）。最初は「First Deploy」で、`main` への push で動いたものはまだ無い（サービスを作ったのが #65 のマージのあとだったため） |
+| `dev` → stg | PR #67・#69 のマージで、stg に自動で入った（stg の Render のログと画面で確認） |
+
+`main` への push で本番に自動で入ることは、次のリリース PR のマージで確かめる。Vercel の本番（`pbl-individual-prod`）のブランチの設定は、管理画面ではまだ見ていない。
