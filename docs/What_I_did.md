@@ -684,11 +684,11 @@
 - **つまずいたこと**:
   なし。
 
-## 大事な流れを 1 本だけ E2E で確かめる（PR #PRNUM）
+## 大事な流れを 1 本だけ E2E で確かめる（PR #71）
 
 - **日付**: 2026-12-06
 - **issue**: [#40](https://github.com/kumashii/PBL-individual/issues/40)
-- **プルリクエスト**: [#PRNUM](https://github.com/kumashii/PBL-individual/pull/PRNUM)
+- **プルリクエスト**: [#71](https://github.com/kumashii/PBL-individual/pull/71)
 - **何をしたか**:
   Playwright で、動いている stg を相手に、ログイン → 字幕ファイルの取り込み → 学習画面 → 単語（`window`）を押して意味を出す → 単語帳に保存 → 単語帳に出る、を 1 本の E2E にした。`e2e/` に、`frontend/` とは別の `package.json` で置いた。字幕ファイルは、自分で書いた短い英文 3 行（`e2e/fixtures/e2e-sample.srt`）。ログインは本物の Neon Auth、辞書も本物を使い、カタカナと日本語訳はオンにしない（オフであることも確かめる）。ログインの値は GitHub Secrets の `E2E_USER_EMAIL` / `E2E_USER_PASSWORD` から読み、空ならスキップにした。Render の起動待ちに合わせ、API を待つ所は 2 分、1 本は 5 分まで待つ。最後に、保存した単語と取り込んだ字幕を消す。前の回の残りも始めに消す。字幕を消す API が無かったので、`DELETE /api/sources/{source_id}` をバックエンドに足した（字幕の行・読み・訳は一緒に消え、単語帳の語は出典だけ空にして残す）。GitHub Actions（`.github/workflows/e2e.yml`）で、`dev` / `main` 向けの PR と手動のときに走らせる。設計書（0.31）・workflow-rules（0.12）・README を更新した。このファイルでは、PR #70 の節をマージ済みに直した。
 - **追加したファイル**:
