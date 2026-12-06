@@ -45,8 +45,23 @@ test("字幕ファイルを取り込み、単語を単語帳に保存できる",
       // トップが一覧を取りに行く。ここで Render が起きる。
       // API の住所（Render）は画面の中に埋め込まれているので、この呼び出し先から知る。
       const response = await listed;
-      expect(response.ok()).toBe(true);
       cleanup.apiBase = new URL(response.url()).origin;
+      if (!response.ok()) {
+        // 起きている途中の Render は、502 などを返すことがある。ヘルスチェックが通るまで待つ。
+        // 画面は、このあとの「前の回の残りを片付ける」で読み直す。
+        await expect
+          .poll(
+            async () => {
+              try {
+                return (await page.request.get(`${cleanup.apiBase}/api/health`, { timeout: 30 * 1000 })).status();
+              } catch {
+                return 0;
+              }
+            },
+            { message: "API（Render）が起動しませんでした", timeout: API_TIMEOUT, intervals: [5 * 1000] },
+          )
+          .toBe(200);
+      }
     });
 
     // 前に途中で止まった回の残りがあれば、先に片付ける（保存済みになって、保存の確認ができなくなるため）。
