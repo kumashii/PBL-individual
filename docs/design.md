@@ -26,7 +26,16 @@ flowchart TB
 ### 1.2 稼働環境と構成
 
 - **ローカル開発（正とする構成）**: Docker Compose でフロントエンド、バックエンド、PostgreSQL の3コンテナを起動する。接続情報は `.env` で管理する。
-- **公開環境**: stg は、画面を Vercel、API を Render に置いて公開している（HTTPS）。公開しているので、ログインを必須とする（6.1）。本番として広く公開するかは未確定（要件定義書 TBD-005）で、決まったら構成を追記する。
+- **公開環境**: stg と本番を、画面は Vercel、API は Render、DB とログインは Neon に置いて公開している（HTTPS、#8）。公開しているので、ログインを必須とする（6.1）。利用者を広げるかは未確定（要件定義書 TBD-005）。
+
+  | | stg | 本番 |
+  |---|---|---|
+  | もとにするブランチ | `dev` | `main` |
+  | 画面（Vercel） | `pbl-individual-stg`（https://pbl-individual-stg.vercel.app） | `pbl-individual-prod`（https://pbl-individual-prod.vercel.app） |
+  | API（Render） | `pbl-individual-api-stg` | `pbl-individual-api-prod` |
+  | DB（Neon） | stg 用のプロジェクト | `pbl-individual-prod` |
+
+  どれもブランチに push されると自動でデプロイする。Render の API は、起動のたびに `alembic upgrade head` を流す。どのサービスも無料プランで、支払い方法は登録していない。Render の無料のサービスは 15 分使わないと止まり、次に開くと起動に約 1 分かかる。
 - **データベース**: PostgreSQL を採用する（2026-11-21 確定）。
 
 ### 1.3 データ更新方針
@@ -323,7 +332,7 @@ erDiagram
 | API | ログイン |
 |-----|---------|
 | `GET /api/health` | 不要（Render のヘルスチェック用） |
-| `GET` / `POST /api/sources`、`POST /api/sources/youtube`、`POST /api/sources/files`、`GET /api/sources/{source_id}` | 必要。本人の分だけ |
+| `GET` / `POST /api/sources`、`POST /api/sources/youtube`、`POST /api/sources/files`、`GET` / `DELETE /api/sources/{source_id}` | 必要。本人の分だけ |
 | `GET /api/dictionary` | 必要（ログインなしだと外部辞書へのただ乗りの窓口になるため） |
 | `GET` / `POST /api/vocabulary`、`DELETE /api/vocabulary/{item_id}`、`POST /api/vocabulary/{item_id}/review` | 必要。本人の分だけ |
 | `GET` / `POST /api/sources/{source_id}/katakana` | 必要。本人のソースだけ |
@@ -390,13 +399,15 @@ Response: HTTP 201
   - `www.youtube.com/shorts/ID`、`/embed/ID`、`/live/ID`、`/v/ID`、`www.youtube-nocookie.com/embed/ID`
 - 動画 ID は英数字と `-` `_` の 11 文字とする。`url` は最大 2048 文字、`video_id` は最大 64 文字
 - 字幕は、人が付けた英語字幕（`en`、次に `en-US` などの `en-*`）を優先し、無ければ自動生成の英語字幕を使う
-- YouTube に断られたとき（`RequestBlocked`。クラウドの IP から取ると起きる）だけ、外部サービス Supadata に頼む（issue #54）
+- YouTube に断られたときだけ、外部サービス Supadata に頼む（issue #54）。クラウドの IP から取ると起きる
+  - 断られ方は 2 通りある。`RequestBlocked`（IP を断られた）と、`YouTubeRequestFailed`（YouTube がエラーの応答を返した。本番で起きた、issue #66）。どちらも Supadata に頼む
+  - 動画が無い・字幕が無効・英語が無い・再生の制限、のように理由がはっきりしている断りでは頼まない（無料枠の回数を無駄に使わないため）。YouTube への通信そのものの失敗（`requests` の例外。つながらない、30 秒待っても返らない）でも頼まない。断られたのではなく、30 秒待ったあとにさらに Supadata を待たせることになるため
   - 手元は家庭の回線から取るので断られず、Supadata は呼ばない。stg / 本番では、取り込むたびに Supadata を 1 回使う
   - `GET https://api.supadata.ai/v1/transcript`（`url` に動画の URL、`lang=en`、`text=false`、`mode=native`）。キーはヘッダー `x-api-key`。`mode=native` は、すでにある字幕だけを使う指定で、AI での書き起こし（1 分で 2 回分）はしない
   - 答えは行ごとの `text`・`offset`・`duration`（ミリ秒）と、字幕の言語 `lang`。英語が無いと別の言語を返すので、`lang` が `en` / `en-*` でなければ「英語の字幕がありません」にする
   - 長い動画で `202` と `jobId` が返ったときは、`GET /v1/transcript/{jobId}` を 1 秒おきに見に行き、合わせて 60 秒まで待つ
   - 返ってきた字幕は、YouTube から直接取ったときと同じく一文ずつの行にまとめる（下記）。2026-11-24 の試しでは、同じ動画で 153 行が返り、110 行にまとまった（直接取ったときと同じ）
-  - キー（`SUPADATA_API_KEY`）が無いときは Supadata を呼ばず、「接続が一時的に制限されています」を返す
+  - キー（`SUPADATA_API_KEY`）が無いときは Supadata を呼ばない。`RequestBlocked` なら「接続が一時的に制限されています」、`YouTubeRequestFailed` なら「字幕を取得できませんでした」を返す
   - Supadata の無料プランは月 100 回。使い切ると次の月まで取れない（自動の課金は無い）
 - タイトルは YouTube の oEmbed（`https://www.youtube.com/oembed`。無料・キー不要）で取る。取れないときは動画 ID をタイトルにする。タイトルが取れなくても取り込みは失敗にしない
 - 同じ動画を 2 回取り込んだときは、別のソースとして保存する（一意の制約はない）
@@ -488,6 +499,21 @@ Response:
 - `cues` は `cue_index` の順に並べる
 - 存在しない ID は `NOT_FOUND`（404）
 - ID が UUID の形でない場合は `INVALID_REQUEST`（400）
+
+```
+DELETE /api/sources/{source_id}
+- ソースを消す（issue #40。E2E で取り込んだ字幕を片付けるために足した。画面にはまだ削除のボタンを置いていない）
+
+Response:
+{
+  "status": "deleted",
+  "id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+}
+```
+
+- 字幕の行（`subtitle_cues`）と、その行のカタカナ・訳（`cue_katakana` / `cue_translations`）は、DB の `ON DELETE CASCADE` で一緒に消える
+- 単語帳の語は消さない。出典（`source_id` / `cue_id`）だけが空になる（`ON DELETE SET NULL`）。単語帳では「出典の字幕は削除されています」と出る
+- 存在しない ID・他人のソースは `NOT_FOUND`（404）。ID が UUID の形でない場合は `INVALID_REQUEST`（400）
 
 ### 3.5 単語の意味取得API
 
@@ -709,7 +735,7 @@ Response:
 
 - `remaining` は `max(limit - used, 0)` とする
 - 回数は AI を呼んだ回数（保存済みの読みを返したときは数えない）。日の区切りは日本時間
-- フロントエンドは、学習画面でカタカナか日本語訳をオンにしたとき、注意書きと一緒に「今日の AI 使用: ◯ / ◯ 回」を出す（issue #49、#52）。回数はカタカナと日本語訳で共通
+- フロントエンドは、学習画面でカタカナか日本語訳をオンにしたとき、字幕の欄の右上に `AI ◯/◯` と小さく出す（issue #49、#52、#68）。回数はカタカナと日本語訳で共通
 
 ### 3.9.1 字幕の日本語訳API（FR-007、issue #52）
 
@@ -890,6 +916,7 @@ Response:
 - メニューは画面の高さに合わせて固定し、本文だけがスクロールする
 - 幅 720px 以下では、メニューを上に置き、1 段目にアプリ名とログアウト、2 段目にメニューの 3 項目を横に並べる。畳むボタンは出さない
 - 背景は薄い灰色（#f7f7f7）にし、カードを白く浮かせる。中身の幅は最大 1080px（学習画面は 1280px）
+- 各画面の中身は、メニューの有り無しにかかわらず、同じ入れ物の同じ位置に置く。入れ替えるのは、上のヘッダーと左のメニューだけにする（issue #72）。ログインの確認（Neon Auth）は画面を出したあとに終わるので、置き場所が変わると React が中身を作り直し、確認が終わる前に取り込んだときの結果の帯や「学習を始める」、入力途中の値が消えていた。メニューが無いときの入れ物（`.app-plain`）は `display: contents` にして、箱を作らず、これまでどおりヘッダーの下に中身が並んで見えるようにする
 
 #### トップ画面（`/`）
 
@@ -970,11 +997,12 @@ Response:
 - まとまりが行の途中で折り返したときは、読みの区切り（空白）の数が英語の語の数と同じなら、読みも語ごとに分けてそれぞれの行の上に出す。合わないときは、読みを全部最初の行に出す（`splitKanaByLines`）。2 行目以降も「読み・英文・読み・英文」の順に並ぶ
 - 英文にマウスを置くと、そのまとまりに点線の下線を引き、読みの色を濃くして、どの読みがどの英語のものかを分かるようにする
 - 作っている途中の行は「読みを作っています…」、作れなかった行（`failed`）は「この行の読みは作れませんでした」と小さく出す
-- オンのときは「AI が作った、ネイティブの話し方に近い読みの目安です。ときどき誤りが混ざります。」と、今日の AI の使用回数を出す
-- 1 分の上限（`AI_RATE_LIMITED`）なら 15 秒待って頼み直す。今日の上限・つながらないときは、理由を赤い帯で出して止める。字幕・意味・単語帳はそのまま使える
+- オンのときは、スイッチの下の右端に、今日の AI の使用回数を `AI 12/800` のように小さく出す（`AiUsageCounter`、issue #68）。上限の 8 割以上（800 回なら 640 回から）で琥珀色、上限に達したら赤にする。読み上げでは「今日の AI 使用: 12 / 800 回」と読む
+- 「AI が作った目安です」の注意書きと、「行を押すと再生」などの操作説明は出さない。字幕を読むことに集中できるようにするため（issue #68、オーナーの判断）
+- 1 分の上限（`AI_RATE_LIMITED`）なら 15 秒待って頼み直す。待っている間は、エラーの赤い帯は出さない。頼んでいる行のうち最初の行に、「作っています…」の代わりに「AI が混み合っているので、少し待っています…」と小さく出す（`role="status"`）。カタカナと日本語訳の両方が待っていても、出すのはこの 1 つだけ（issue #68）
+- 今日の上限・つながらないときは、理由を赤い帯（`role="alert"`）で出して止める。字幕・意味・単語帳はそのまま使える
 - 「カタカナ」の隣に「日本語訳」のスイッチを置く（issue #52）。最初はオフで、オン・オフは `localStorage` の `translation-on` に覚えさせる。頼み方（保存済みを読み、残りを今の行から 20 行ずつ）、待ち方、止め方はカタカナと同じ
 - 訳は英文の下に、少し小さい灰色の字で出す。カタカナと両方オンのときは、上にカタカナ、真ん中に英文、下に訳になる。作っている途中の行は「訳を作っています…」、作れなかった行は「この行の訳は作れませんでした」
-- 注意書きは、オンにしているものに合わせて文を変える（両方なら「読みと訳は AI が作った目安です。ときどき誤りが混ざります。」）
 
 #### 単語帳画面（`/vocabulary`）
 
@@ -1115,7 +1143,7 @@ Response:
 
 - `.env` で管理し、`.gitignore` に `.env` を含める
 - リポジトリには `.env.example` のみを置く
-- stg の秘密情報は、Vercel と Render の環境変数に置く。本番として公開する場合の置き方は、TBD-005 が決まったら追記する
+- stg と本番の秘密情報は、それぞれの Vercel と Render の環境変数に置く。stg と本番で、DB・Neon Auth・API キーの値を分ける
 - Neon Auth の値（`NEON_AUTH_BASE_URL`、`NEON_AUTH_COOKIE_SECRET`）は、手元では `.env`、stg / 本番では Vercel と Render の環境変数に置く。`NEON_AUTH_COOKIE_SECRET` は秘密なので、会話やリポジトリに書かない
 
 ---
@@ -1294,7 +1322,15 @@ Response:
 PBL-individual/
 ├── .github/
 │   └── workflows/
-│       └── ci.yml        # PR で pytest・型チェック・ビルドを走らせる（issue #41）
+│       ├── ci.yml        # PR で pytest・型チェック・ビルドを走らせる（issue #41）
+│       └── e2e.yml       # stg を相手に E2E を 1 本走らせる（issue #40）
+├── e2e/                  # Playwright の E2E（issue #40）。frontend とは別に依存を持つ
+│   ├── package.json
+│   ├── playwright.config.ts
+│   ├── fixtures/
+│   │   └── e2e-sample.srt    # 自分で書いた短い英文の字幕
+│   └── tests/
+│       └── study-flow.spec.ts
 ├── docker-compose.yml
 ├── .env.example
 ├── .gitignore
@@ -1537,7 +1573,7 @@ volumes:
 - backend コンテナは、起動時に `alembic upgrade head` を実行してから Uvicorn を起動する。起動中に手動で適用する場合は `docker compose exec backend alembic upgrade head` を使う
 - フロントエンドは、バックエンドの `GET /api/health` が成功してから起動する
 - 開発時はソースをマウントし、ホットリロードを有効にする
-- stg は Compose を使わず、Vercel と Render に置く。本番として公開する場合の構成は、TBD-005 が決まったら追記する
+- stg と本番は Compose を使わず、Vercel と Render に置く（1.2）
 
 ---
 
@@ -1599,11 +1635,11 @@ YouTube 字幕の取得（14.1）とファイル読み込み（14.2）は、こ�
 
 | ID | 設計上の扱い |
 |----|----------------|
-| TBD-001（提出期限） | 確定済み。レポート提出は 2026-12-03、発表はその翌週（2026-12-07 の週）。本設計の実装範囲は当面 MVP（FR-001〜FR-005）に留める。FR-010 はストレッチ、FR-011 / FR-012 のテーブル・API は本設計に含めるが、実装は MVP 後とする |
+| TBD-001（提出期限） | 確定済み。レポート提出は 2026-12-03 だったが、2026-12-09 に延びた。本設計の実装範囲は当面 MVP（FR-001〜FR-005）に留める。FR-010 はストレッチ、FR-011 / FR-012 のテーブル・API は本設計に含めるが、実装は MVP 後とする |
 | TBD-002（ログイン） | 確定（2026-11-22。必要、Neon Auth で実装する）。`users` テーブルと `user_id`、JWT の確認（6.1）を追加した（issue #37） |
 | TBD-003（和訳を MVP に含めるか） | 確定（2026-11-23）。MVP 後に入れた。`cue_translations`（2 章）と 3.9.1 の API を追加した（issue #52） |
 | TBD-004（ファイル読み込み方式でよいか） | 本設計では FR-002 を含む。不採用となった場合はアップロードAPIと `source_type=file` を外す |
-| TBD-005（公開するか） | 一部確定（2026-11-23）。開発の正はローカルの Docker Compose。stg は Vercel と Render で公開し、ログイン必須。本番として広く公開する場合の構成は追記する |
+| TBD-005（公開するか） | 一部確定（2026-11-23、2026-12-03）。開発の正はローカルの Docker Compose。stg と本番を Vercel と Render で公開し、ログイン必須（1.2）。利用者を広げるかは未確定 |
 
 PostgreSQL の採用は 2026-11-21 に確定した。画面の見た目は Duolingo を参考にする方針も、同日に確定した。
 
@@ -1656,6 +1692,26 @@ npm test
 - テストでは辞書APIにも接続しない。`app.services.dictionary` の `requests.get` を差し替え、成功・404・タイムアウト・想定しない応答を作る。応答の例は、実際の Free Dictionary API の形を縮めてテストの中に書く
 - `test_dictionary.py` では英和辞書（`app.services.ejdict.japanese_meanings` と `all_meanings`）も差し替え、既定は「どの語も載っていない」にする。英和辞書の実データは `test_ejdict.py` と `test_inflection.py` で読む（同梱しているのでネットワークは使わない）
 
+### 16.5 E2E（issue #40）
+
+大事な流れを 1 本だけ、ブラウザを自動で操作して通しで確かめる。道具は Playwright（Chromium）。`e2e/` に、`frontend/` とは別の `package.json` で置く（画面のイメージや型チェックに E2E の依存を混ぜないため）。
+
+- **相手**: 動いている stg（https://pbl-individual-stg.vercel.app）。`E2E_BASE_URL` で変えられる。ログインは本物の Neon Auth、辞書も本物を使う。stg は `dev` の最新が動いているので、PR で走らせても、確かめるのは PR の変更ではなく、いまの stg である
+- **流れ**: ログイン → 自分で書いた短い英文の字幕（`e2e/fixtures/e2e-sample.srt`）を取り込む → 学習画面を開く → `window` を押して意味を出す → 単語帳に保存 → 単語帳に出ることを確かめる
+- **AI**: カタカナと日本語訳はオンにしない（新しいブラウザでは最初はオフ。オフであることも確かめる）。AI の回数を使わないため
+- **ログインの値**: GitHub Secrets の `E2E_USER_EMAIL` / `E2E_USER_PASSWORD`（stg の Neon Auth に作った E2E 専用のアカウント）。値はリポジトリや会話に書かない。空なら、テストは失敗ではなくスキップになる
+- **待ち時間**: Render の無料プランは止まっていると起動に約 1 分かかる。API を待つ所は 2 分、1 本全体は 5 分まで待つ。ログイン後の最初の一覧の取得が起動中のエラー（502 など）になったときは、`GET /api/health` が 200 になるまで 5 秒おきに 2 分まで待ってから続ける。辞書や保存を何度も呼ばないよう、やり直し（retry）はしない
+- **後片付け**: 成功しても失敗しても、保存した単語（`DELETE /api/vocabulary/{id}`）と取り込んだ字幕（`DELETE /api/sources/{id}`）を消す。前の回が途中で止まって残ったもの（表示名が `e2e-sample.srt` の字幕と、そのセリフの `window`）も、始めに消す。API の住所は、ログイン後にトップが一覧を取りに行く先から知り、通行証は画面と同じく `/api/auth/token` から取る
+- **秘密の扱い**: trace・動画・HTML のレポートは作らない。失敗したときの `test-results/`（`error-context.md`）には入力欄の値（パスワード）が書かれるので、CI では画面の写真（`.png`）だけを、3 日だけ残す形でアップロードする
+- **CI**: `.github/workflows/e2e.yml`。`dev` / `main` 向けの PR と、手動（workflow_dispatch）で走る。1 つのアカウントを使うので同時には走らせず、順番待ちにする。Secrets が空なら、ブラウザの用意もせずにスキップする
+
+```bash
+cd e2e
+npm ci
+npx playwright install chromium
+E2E_USER_EMAIL=... E2E_USER_PASSWORD=... npx playwright test
+```
+
 ---
 
 ## 変更履歴
@@ -1689,3 +1745,8 @@ npm test
 | 0.25 | 2026-11-29 | Griff | 単語帳と復習が空のときの案内を、手順と緑のボタンのある形に変更（issue #59）。単語帳画面・復習画面（5.1）、モジュール、ディレクトリ構成を更新 |
 | 0.26 | 2026-11-29 | Griff | トップの取り込みカードの見た目を変更（issue #61）。見出しを 1 段にして印を付け、説明文と「または動画 ID」を外し、字幕ファイルを点線の枠（ドラッグ＆ドロップ、選んだその場での確認）にした。トップ画面（5.1）、モジュール、ディレクトリ構成を更新。モックの選択肢の呼び名で書いていた所（issue #48、#59）を、形の説明に言い換えた |
 | 0.27 | 2026-11-29 | Griff | アプリのアイコン（ヘッドホンをしたクマ）を追加（issue #62）。5.5 に「アプリのアイコン」（ファイル、作り方、出どころ）を追記。全画面の骨組み（5.1）のマーク、`proxy.ts` でアイコンを確かめないこと、モジュール（`AppMark`）、ディレクトリ構成を更新 |
+| 0.28 | 2026-12-06 | Griff | YouTube が `YouTubeRequestFailed` で断ったときも Supadata に頼むようにした（issue #66）。3.2 に、頼む断り方・頼まない断り方と、キーが無いときの文を追記 |
+| 0.29 | 2026-12-06 | Griff | 学習画面の字幕の欄の上まわりを整えた（issue #68）。AI の注意書きと操作説明をやめ、使用回数を右端の小さな `AI ◯/◯` にし、混み合いの待ちを赤い帯から行の中の 1 行に変えた |
+| 0.30 | 2026-12-06 | Griff | 本番環境の構成（1.2 の表）を書き、秘密情報の置き方（6.4）と TBD-005 を直した。レポートの提出期限が 2026-12-09 に延びたことを書いた（#8） |
+| 0.31 | 2026-12-06 | Griff | E2E（issue #40）を追加。16.5、ディレクトリ構成を追記。E2E で取り込んだ字幕を片付けるため、`DELETE /api/sources/{source_id}`（3 章、3.4）を追加 |
+| 0.32 | 2026-12-07 | Griff | ログインの確認が終わったときに、各画面の中身が作り直されて取り込みの結果などが消える不具合を直した（issue #72）。5.1「全画面の骨組み」に、中身を同じ入れ物に置くことを追記 |

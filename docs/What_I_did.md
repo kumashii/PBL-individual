@@ -611,7 +611,7 @@
 
 - **日付**: 2026-11-29
 - **issue**: [#62](https://github.com/kumashii/PBL-individual/issues/62)
-- **プルリクエスト**: [#64](https://github.com/kumashii/PBL-individual/pull/64)
+- **プルリクエスト**: [#64](https://github.com/kumashii/PBL-individual/pull/64)（マージ済み、2026-11-30）
 - **何をしたか**:
   アプリのアイコンを、ヘッドホンをした茶色のクマの顔（ヘッドホンはアプリの緑）にした。元の絵を SVG（`frontend/src/app/icon.svg`）で描き、Next.js の決まりに沿って `app/` に置いて、ブラウザのタブに出るようにした。ホーム画面に追加したとき用の `apple-icon.png`（180px、白い地）と、古いブラウザ用の `favicon.ico`（16・32・48px）は、元の絵からスクリプト（`frontend/scripts/make-icons.mjs`）で作った。ヘッダーとメニューには、同じ絵を部品 `AppMark` で出す。メニューを開いたときはアプリ名の左に、畳んだときは左上に（これまでの緑の地の「英」の代わりに）出し、ログインしていないときのヘッダーにも出す。ログインしていないとアイコンのファイルまでログイン画面へ回されていたので、`proxy.ts` で確かめない対象に足した。絵柄は、オーナーがモックで記号の案とキャラクターの案を見たうえでクマを選び、クマ 10 通りの中からヘッドホンのクマに決めた。設計書（0.27）を更新した。このファイルでは、PR #63 の節をマージ済みに直した。
 - **追加したファイル**:
@@ -627,3 +627,98 @@
   `npm test`（Vitest、`37 passed`。5 件追加。部品の絵が `icon.svg` と同じであること、飾りとして読み上げないこと、PNG が 180px・ICO が 16・32・48px であること、ログイン前のヘッダーとメニュー（開いた状態の名前の横、畳んだときのボタン）にマークが出ること）、型チェック（`tsc --noEmit`）、本番用のビルド（`next build`）、`docker compose exec backend pytest`（`375 passed, 1 warning`。バックエンドは変えていない）が通ることを確認した。処理を 5 通りわざと壊し、どれもテストが失敗することを確かめた。Claude in Chrome で手元の画面を見て、メニューの開いた状態・畳んだ状態・狭い幅でのクマの出方と、3 つのアイコンのファイルがログインなしで返ることを確かめた。タブとホーム画面での実際の見え方は、stg でオーナーが確かめる。詳細は [`docs/verification-log.md`](./verification-log.md) の「アプリのアイコン（issue #62）」を参照。
 - **つまずいたこと**:
   ログイン画面の HTML にはアイコンの指定が出ていたのに、ログインせずに `icon.svg` を取ると、ログイン画面へ転送されていた。ログインの見張り（`proxy.ts`）が、`favicon.ico` 以外のファイルをすべて確かめていたためで、アイコンの 2 つのファイルを外して直した。また、本番用のビルドを手元で試すとき、手元の `.next` は動いている開発サーバーと共有しているので、壊さないようコピーした場所でビルドした。テストでは、jsdom の上だと `import.meta.url` がファイルの住所にならず、アイコンのファイルを読めなかったので、テストを走らせる場所から指すようにした。
+
+## YouTube の別の断られ方でも Supadata に頼む（PR #67）
+
+- **日付**: 2026-12-06
+- **issue**: [#66](https://github.com/kumashii/PBL-individual/issues/66)
+- **プルリクエスト**: [#67](https://github.com/kumashii/PBL-individual/pull/67)（マージ済み、2026-12-06）
+- **何をしたか**:
+  本番で YouTube の字幕を取り込むと失敗し、Supadata にも回っていなかった。YouTube の断り方が、これまで Supadata に回していた `RequestBlocked` ではなく `YouTubeRequestFailed`（YouTube がエラーの応答を返す）だったため。`backend/app/services/youtube_transcript.py` で、`YouTubeRequestFailed` のときも Supadata に頼むようにした。キーが無いときは、これまでと同じ「字幕を取得できませんでした」の文を返す。動画が無い・字幕が無効など理由がはっきりした断りと、通信そのものの失敗では、これまでどおり頼まない。設計書（0.28）を更新した。このファイルでは、PR #64 の節をマージ済みに直した。
+- **追加したファイル**:
+  - なし
+- **変更したファイル**:
+  - `backend/app/services/youtube_transcript.py`、`backend/tests/test_supadata.py`
+  - `docs/design.md`、`docs/verification-log.md`、`docs/What_I_did.md`
+- **なぜ**:
+  本番（クラウドのサーバー）で YouTube の字幕を取り込めるようにするため（issue #66、#54 の続き）。通信そのものの失敗（つながらない、30 秒待っても返らない）は、issue では「検討する」としていた。YouTube に断られたのではなく、すでに 30 秒待ったあとにさらに Supadata を待たせることになるので、今回は頼まないことにした。本番でこの失敗が続くようなら、別に考える。
+- **どう確かめたか**:
+  `docker compose exec backend pytest`（`381 passed, 1 warning`。`test_supadata.py` に 7 件追加。`YouTubeRequestFailed` でキーがあれば Supadata が呼ばれること、キーが無ければこれまでと同じ文が出ること、動画が無い・字幕が無効・英語の字幕が無い・再生の制限・通信の失敗では呼ばれないこと。前からあった「動画が無いときは呼ばない」の 1 件は、新しいテストにまとめた）が通ることを確認した。処理を 4 通りわざと壊し、どれもテストが失敗することを確かめた。フロントエンドは変えていない。手元は家庭の回線で YouTube に断られないので、取り込み（ログに `via=supadata` が出ること）は、stg では `dev` にマージしたあと、本番では `main` へのリリースのあとに確かめる。詳細は [`docs/verification-log.md`](./verification-log.md) の「YouTube の別の断られ方でも Supadata に頼む（issue #66）」を参照。
+- **つまずいたこと**:
+  なし。原因は issue に書かれていたログ（`reason=YouTubeRequestFailed` があり、`via=supadata` が無い）から、そのまま突き止められた。
+
+## 学習画面の字幕の欄の上まわりを整える（PR #69）
+
+- **日付**: 2026-12-06
+- **issue**: [#68](https://github.com/kumashii/PBL-individual/issues/68)
+- **プルリクエスト**: [#69](https://github.com/kumashii/PBL-individual/pull/69)（マージ済み、2026-12-06）
+- **何をしたか**:
+  学習画面の字幕の欄の上にあった、黄色い注意書きの帯、AI が混み合ったときの赤い帯（カタカナと日本語訳の両方がオンだと 2 つ）、灰色の操作説明をやめた。今日の AI の使用回数は、スイッチの下の右端に `AI 12/800` と小さく出す（上限の 8 割で琥珀色、上限で赤）。混み合ったときは、頼んでいる最初の行に「AI が混み合っているので、少し待っています…」と 1 つだけ出す。上限に達した・つながらないなど本当に失敗したときは、これまでどおり赤い帯で出す。見せ方は、オーナーがモックの 3 案から「AI の回数を右端に小さく出し、操作説明は消す」形を選んだ。AI の「目安です」の注意書きも、オーナーの判断で消したので、要件定義書（0.11）から外した。設計書（0.29）も更新した。このファイルでは、PR #67 の節をマージ済みに直した。
+- **追加したファイル**:
+  - `frontend/src/components/AiUsageCounter.tsx`、`frontend/src/components/AiUsageCounter.test.tsx`、`frontend/src/lib/aiLines.test.ts`
+- **変更したファイル**:
+  - `frontend/src/lib/aiLines.ts`、`frontend/src/components/CueList.tsx`、`frontend/src/components/CueList.test.tsx`、`frontend/src/components/StudyView.tsx`、`frontend/src/app/globals.css`
+  - `docs/requirements.md`、`docs/design.md`、`docs/verification-log.md`、`docs/What_I_did.md`
+- **なぜ**:
+  字幕の上の情報が目立ちすぎて、字幕を読むことに集中しにくかったため（issue #68）。混み合いは少し待てば続くので、エラーと同じ赤い帯で出すと、壊れたように見えていた。
+- **どう確かめたか**:
+  `npx tsc --noEmit` と `npx vitest run`（`44 passed`。7 件追加。混み合いでは待ちになり赤い帯の文は出ないこと、本当の失敗ではエラーの文が出ること、待ちの文は読みと訳の両方が待っていても 1 行にだけ出ること、回数の色が 8 割と上限で変わること）が通ることを確認した。処理を 4 通りわざと壊し、どれもテストが失敗することを確かめた。PC とスマホの幅での見た目は、オーナーに確かめてもらう。詳細は [`docs/verification-log.md`](./verification-log.md) の「学習画面の字幕の欄の上まわり（issue #68）」を参照。
+- **つまずいたこと**:
+  なし。
+
+## リリース PR のテンプレートと、本番環境の docs（PR #70）
+
+- **日付**: 2026-12-06
+- **issue**: [#8](https://github.com/kumashii/PBL-individual/issues/8)
+- **プルリクエスト**: [#70](https://github.com/kumashii/PBL-individual/pull/70)（マージ済み、2026-12-06）
+- **何をしたか**:
+  `dev` → `main` のリリース PR のテンプレート（`.github/PULL_REQUEST_TEMPLATE/release.md`）を作った。概要、含まれる変更、DB マイグレーション、環境変数の変更、マージ前後の確認を書く形で、最初のリリース PR #65 の説明をもとにした。設計書 1.2 に、stg と本番の置き場所（Vercel・Render・Neon のどれをどのブランチにつないでいるか）を表で書き、TBD-005 と秘密情報の置き方を直した（設計書 0.30、要件定義書 0.12）。あわせて、レポートの提出期限が 2026-12-09 に延びたことを、要件定義書・設計書・workflow-rules に書いた。
+- **追加したファイル**:
+  - `.github/PULL_REQUEST_TEMPLATE/release.md`
+- **変更したファイル**:
+  - `docs/requirements.md`、`docs/design.md`、`docs/workflow-rules.md`、`docs/verification-log.md`、`docs/What_I_did.md`
+- **なぜ**:
+  #8 の「やること」のうち、リリース PR のテンプレートが残っていたため。本番環境は 2026-12-03 に作ったが、docs は「本番の構成は決まったら追記する」のままだった。
+- **どう確かめたか**:
+  docs とテンプレートだけの変更で、コードは変えていない。Render の本番の API の設定（ブランチが `main`、自動デプロイが「コミットのたび」）を管理画面で確かめた。`main` に push したときに本番に自動で入ることは、次のリリース PR で確かめる。詳細は [`docs/verification-log.md`](./verification-log.md) の「本番の自動デプロイの設定（#8）」を参照。
+- **つまずいたこと**:
+  なし。
+
+## 大事な流れを 1 本だけ E2E で確かめる（PR #71）
+
+- **日付**: 2026-12-06
+- **issue**: [#40](https://github.com/kumashii/PBL-individual/issues/40)
+- **プルリクエスト**: [#71](https://github.com/kumashii/PBL-individual/pull/71)（マージ済み、2026-12-07）
+- **何をしたか**:
+  Playwright で、動いている stg を相手に、ログイン → 字幕ファイルの取り込み → 学習画面 → 単語（`window`）を押して意味を出す → 単語帳に保存 → 単語帳に出る、を 1 本の E2E にした。`e2e/` に、`frontend/` とは別の `package.json` で置いた。字幕ファイルは、自分で書いた短い英文 3 行（`e2e/fixtures/e2e-sample.srt`）。ログインは本物の Neon Auth、辞書も本物を使い、カタカナと日本語訳はオンにしない（オフであることも確かめる）。ログインの値は GitHub Secrets の `E2E_USER_EMAIL` / `E2E_USER_PASSWORD` から読み、空ならスキップにした。Render の起動待ちに合わせ、API を待つ所は 2 分、1 本は 5 分まで待つ。最後に、保存した単語と取り込んだ字幕を消す。前の回の残りも始めに消す。字幕を消す API が無かったので、`DELETE /api/sources/{source_id}` をバックエンドに足した（字幕の行・読み・訳は一緒に消え、単語帳の語は出典だけ空にして残す）。GitHub Actions（`.github/workflows/e2e.yml`）で、`dev` / `main` 向けの PR と手動のときに走らせる。設計書（0.31）・workflow-rules（0.12）・README を更新した。このファイルでは、PR #70 の節をマージ済みに直した。
+- **追加したファイル**:
+  - `e2e/package.json`、`e2e/package-lock.json`、`e2e/tsconfig.json`、`e2e/.gitignore`、`e2e/playwright.config.ts`、`e2e/tests/study-flow.spec.ts`、`e2e/fixtures/e2e-sample.srt`
+  - `.github/workflows/e2e.yml`
+- **変更したファイル**:
+  - `backend/app/api/sources.py`、`backend/app/services/sources.py`、`backend/app/schemas.py`、`backend/tests/test_sources.py`、`backend/tests/test_auth.py`
+  - `README.md`、`docs/design.md`、`docs/workflow-rules.md`、`docs/verification-log.md`、`docs/What_I_did.md`
+- **なぜ**:
+  字幕の取り込みから単語の保存までを、手で何度も確かめていたため（issue #40 の着手の条件）。オーナーの指示で、相手を stg、ログインと辞書を本物にした。
+- **どう確かめたか**:
+  `docker compose exec backend pytest`（`386 passed, 1 warning`。5 件追加。字幕を消すと字幕の行が消えて単語帳の語は出典だけ空になること、無い ID・他人の ID は 404 で消えないこと、UUID でない ID は 400、通行証なしは 401）が通ることを確認した。削除の処理を 2 通りわざと壊し、どちらもテストが失敗することを確かめた。E2E は、ログインの値を渡さないとスキップになること（`1 skipped`）、無いアカウントで stg にログインすると「ログインできませんでした: メールアドレスかパスワードが違います。」で失敗することを、手元から確かめた。オーナーが stg に E2E 専用のアカウントを作って Secrets に入れたあと（2026-12-07）、PR の GitHub Actions で流れが最後まで通った（`1 passed`、14.5 秒）。テストの中で単語帳への保存（`POST /api/vocabulary`）を止める一時的なコミットでは、「単語帳に保存する」の段で失敗することを確かめ、そのコミットは revert した。詳細は [`docs/verification-log.md`](./verification-log.md) の「E2E（issue #40）」を参照。
+- **つまずいたこと**:
+  失敗したときに Playwright が残す `error-context.md` に、入力欄の値としてパスワードがそのまま書かれていた。trace と HTML のレポートを作らず、CI では `test-results/` のうち画面の写真（`.png`）だけをアップロードすることにした。ログインの失敗を見分けるのに `role="alert"` を使うと、Next.js の画面移動の読み上げ欄（これも `role="alert"`）に当たり、空の文で失敗したので、アプリの赤い帯（`.notice-error`）を見るようにした。本物のアカウントで走らせると、取り込みは成功したのに成功の帯が見つからなかった。画面はログインの情報を読み終えるとメニュー付きの形に組み直し、中の画面の状態が消える。E2E が読み終わる前に取り込んでいたので、左のメニューが出てから操作するようにした（アプリ側の動きは、この PR では直していない）。
+
+## 取り込んだ直後に、成功の帯が消えることがある不具合を直す（PR #73）
+
+- **日付**: 2026-12-07
+- **issue**: [#72](https://github.com/kumashii/PBL-individual/issues/72)
+- **プルリクエスト**: [#73](https://github.com/kumashii/PBL-individual/pull/73)
+- **何をしたか**:
+  全画面の骨組み（`AppShell`）は、ログインの確認が終わるまではヘッダーだけの形、終わるとメニュー付きの形で、各画面の中身を別の場所に置いていた。React は置き場所が変わると中身を作り直すので、確認が終わる前に字幕を取り込むと、「◯件の字幕を保存しました」の帯、「学習を始める」、選んだファイルや入力途中の URL が消えていた（データは保存されていた）。中身は、メニューの有り無しにかかわらず同じ入れ物の同じ位置に置き、入れ替えるのはヘッダーとメニューだけにした。メニューが無いときの入れ物は `display: contents` にして、見た目は変えていない。設計書（0.32）を更新した。このファイルでは、PR #71 の節をマージ済みに直した。
+- **追加したファイル**:
+  - `frontend/src/components/AppShell.test.tsx`
+- **変更したファイル**:
+  - `frontend/src/components/AppShell.tsx`、`frontend/src/app/globals.css`
+  - `docs/design.md`、`docs/verification-log.md`、`docs/What_I_did.md`
+- **なぜ**:
+  PR #71 の E2E を本物のアカウントで走らせたときに見つかった（人より速く操作したため）。回線やログインの確認が遅いときは、人の操作でも起きうる。
+- **どう確かめたか**:
+  `npx tsc --noEmit` と `npx vitest run`（`48 passed`。`AppShell.test.tsx` に 4 件追加。ログインの確認が後から終わっても・ログアウトしても中身の状態が残ること、メニューが無いときの入れ物の形、ログイン画面ではメニューを出さないこと）が通ることを確認した。直す前のコードでは 4 件とも失敗した。手元のログイン画面を、直す前と後で PC とスマホの幅で撮り、画像が完全に同じであることを確かめた。取り込み直後に帯が残ることの画面での確認は、stg に入ったあとに行う。詳細は [`docs/verification-log.md`](./verification-log.md) の「取り込んだ直後に成功の帯が消える不具合（issue #72）」を参照。
+- **つまずいたこと**:
+  なし。

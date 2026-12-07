@@ -2,7 +2,14 @@
 
 import pytest
 import requests
-from youtube_transcript_api import RequestBlocked, VideoUnavailable
+from youtube_transcript_api import (
+    AgeRestricted,
+    NoTranscriptFound,
+    RequestBlocked,
+    TranscriptsDisabled,
+    VideoUnavailable,
+    YouTubeRequestFailed,
+)
 
 from app.config import get_settings
 from app.services import supadata, youtube_transcript
@@ -87,6 +94,52 @@ def test_blocked_youtube_falls_back_to_supadata(monkeypatch, with_key) -> None:
     assert calls[0]["timeout"] == supadata.REQUEST_TIMEOUT_SECONDS
 
 
+def _request_failed() -> YouTubeRequestFailed:
+    """本番で起きた断られ方（YouTube がエラーの応答を返す）。issue #66。"""
+    return YouTubeRequestFailed(VIDEO_ID, requests.HTTPError("429 Client Error: Too Many Requests"))
+
+
+def test_request_failed_youtube_falls_back_to_supadata(monkeypatch, with_key) -> None:
+    _blocked_youtube(monkeypatch, _request_failed())
+    calls = _fake_supadata(monkeypatch, [FakeResponse(200, ENGLISH_BODY)])
+
+    assert fetch_english_transcript(VIDEO_ID) == ENGLISH_CUES
+    assert len(calls) == 1
+
+
+def test_request_failed_without_key_returns_generic_message(monkeypatch) -> None:
+    monkeypatch.setattr(get_settings(), "supadata_api_key", "")
+    _blocked_youtube(monkeypatch, _request_failed())
+    calls = _fake_supadata(monkeypatch, [])
+
+    with pytest.raises(TranscriptUnavailable) as raised:
+        fetch_english_transcript(VIDEO_ID)
+    assert str(raised.value) == youtube_transcript.MESSAGE_GENERIC
+    assert calls == []
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (VideoUnavailable(VIDEO_ID), "動画が見つかりません"),
+        (TranscriptsDisabled(VIDEO_ID), "字幕が無効"),
+        (NoTranscriptFound(VIDEO_ID, ["en"], None), "英語の字幕がありません"),
+        (AgeRestricted(VIDEO_ID), "再生の制限"),
+        (requests.ConnectionError("network down"), "取得できませんでした"),
+    ],
+)
+def test_supadata_is_not_called_for_clear_youtube_answers(
+    monkeypatch, with_key, error: Exception, message: str
+) -> None:
+    # 理由がはっきりしている断りと、通信そのものの失敗では、無料枠を使わない。
+    _blocked_youtube(monkeypatch, error)
+    calls = _fake_supadata(monkeypatch, [])
+
+    with pytest.raises(TranscriptUnavailable, match=message):
+        fetch_english_transcript(VIDEO_ID)
+    assert calls == []
+
+
 def test_supadata_is_not_called_when_youtube_answers(monkeypatch, with_key) -> None:
     class FakeSnippet:
         def __init__(self, text: str, start: float, duration: float) -> None:
@@ -113,15 +166,6 @@ def test_supadata_is_not_called_when_youtube_answers(monkeypatch, with_key) -> N
     calls = _fake_supadata(monkeypatch, [])
 
     assert fetch_english_transcript(VIDEO_ID) == ENGLISH_CUES
-    assert calls == []
-
-
-def test_supadata_is_not_called_for_other_youtube_errors(monkeypatch, with_key) -> None:
-    _blocked_youtube(monkeypatch, VideoUnavailable(VIDEO_ID))
-    calls = _fake_supadata(monkeypatch, [])
-
-    with pytest.raises(TranscriptUnavailable, match="動画が見つかりません"):
-        fetch_english_transcript(VIDEO_ID)
     assert calls == []
 
 
