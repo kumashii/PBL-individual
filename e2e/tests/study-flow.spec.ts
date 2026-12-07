@@ -100,10 +100,6 @@ test("字幕ファイルを取り込み、単語を単語帳に保存できる",
     });
 
     await test.step("単語帳に保存する", async () => {
-      // 一時的: 保存を止めると E2E が失敗することを確かめる（確かめたら revert する）
-      await page.route((url) => url.pathname === "/api/vocabulary", (route) =>
-        route.request().method() === "POST" ? route.abort() : route.continue(),
-      );
       const saved = page.waitForResponse(
         (response) => new URL(response.url()).pathname === "/api/vocabulary" && response.request().method() === "POST",
         { timeout: API_TIMEOUT },
