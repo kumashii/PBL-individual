@@ -6,8 +6,9 @@ import { expect, test, type Page } from "@playwright/test";
 // ログイン → 字幕ファイルを取り込む → 学習画面を開く → 単語を押して意味を出す → 単語帳に保存 → 単語帳に出る。
 // ログインは本物の Neon Auth、辞書も本物を使う。カタカナと日本語訳はオンにしない（AI の回数を使わないため）。
 
-const EMAIL = process.env.E2E_USER_EMAIL ?? "";
-const PASSWORD = process.env.E2E_USER_PASSWORD ?? "";
+// Secrets に貼るとき、末尾に改行や空白が入りやすい。前後の空白は外して使う。
+const EMAIL = (process.env.E2E_USER_EMAIL ?? "").trim();
+const PASSWORD = (process.env.E2E_USER_PASSWORD ?? "").trim();
 
 // 自分で書いた短い英文の字幕。この名前が、取り込んだ字幕の表示名になる。
 const SUBTITLE_FILE = path.join(__dirname, "..", "fixtures", "e2e-sample.srt");
