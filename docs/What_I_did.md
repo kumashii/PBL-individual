@@ -688,7 +688,7 @@
 
 - **日付**: 2026-12-06
 - **issue**: [#40](https://github.com/kumashii/PBL-individual/issues/40)
-- **プルリクエスト**: [#71](https://github.com/kumashii/PBL-individual/pull/71)
+- **プルリクエスト**: [#71](https://github.com/kumashii/PBL-individual/pull/71)（マージ済み、2026-12-07）
 - **何をしたか**:
   Playwright で、動いている stg を相手に、ログイン → 字幕ファイルの取り込み → 学習画面 → 単語（`window`）を押して意味を出す → 単語帳に保存 → 単語帳に出る、を 1 本の E2E にした。`e2e/` に、`frontend/` とは別の `package.json` で置いた。字幕ファイルは、自分で書いた短い英文 3 行（`e2e/fixtures/e2e-sample.srt`）。ログインは本物の Neon Auth、辞書も本物を使い、カタカナと日本語訳はオンにしない（オフであることも確かめる）。ログインの値は GitHub Secrets の `E2E_USER_EMAIL` / `E2E_USER_PASSWORD` から読み、空ならスキップにした。Render の起動待ちに合わせ、API を待つ所は 2 分、1 本は 5 分まで待つ。最後に、保存した単語と取り込んだ字幕を消す。前の回の残りも始めに消す。字幕を消す API が無かったので、`DELETE /api/sources/{source_id}` をバックエンドに足した（字幕の行・読み・訳は一緒に消え、単語帳の語は出典だけ空にして残す）。GitHub Actions（`.github/workflows/e2e.yml`）で、`dev` / `main` 向けの PR と手動のときに走らせる。設計書（0.31）・workflow-rules（0.12）・README を更新した。このファイルでは、PR #70 の節をマージ済みに直した。
 - **追加したファイル**:
@@ -703,3 +703,22 @@
   `docker compose exec backend pytest`（`386 passed, 1 warning`。5 件追加。字幕を消すと字幕の行が消えて単語帳の語は出典だけ空になること、無い ID・他人の ID は 404 で消えないこと、UUID でない ID は 400、通行証なしは 401）が通ることを確認した。削除の処理を 2 通りわざと壊し、どちらもテストが失敗することを確かめた。E2E は、ログインの値を渡さないとスキップになること（`1 skipped`）、無いアカウントで stg にログインすると「ログインできませんでした: メールアドレスかパスワードが違います。」で失敗することを、手元から確かめた。オーナーが stg に E2E 専用のアカウントを作って Secrets に入れたあと（2026-12-07）、PR の GitHub Actions で流れが最後まで通った（`1 passed`、14.5 秒）。テストの中で単語帳への保存（`POST /api/vocabulary`）を止める一時的なコミットでは、「単語帳に保存する」の段で失敗することを確かめ、そのコミットは revert した。詳細は [`docs/verification-log.md`](./verification-log.md) の「E2E（issue #40）」を参照。
 - **つまずいたこと**:
   失敗したときに Playwright が残す `error-context.md` に、入力欄の値としてパスワードがそのまま書かれていた。trace と HTML のレポートを作らず、CI では `test-results/` のうち画面の写真（`.png`）だけをアップロードすることにした。ログインの失敗を見分けるのに `role="alert"` を使うと、Next.js の画面移動の読み上げ欄（これも `role="alert"`）に当たり、空の文で失敗したので、アプリの赤い帯（`.notice-error`）を見るようにした。本物のアカウントで走らせると、取り込みは成功したのに成功の帯が見つからなかった。画面はログインの情報を読み終えるとメニュー付きの形に組み直し、中の画面の状態が消える。E2E が読み終わる前に取り込んでいたので、左のメニューが出てから操作するようにした（アプリ側の動きは、この PR では直していない）。
+
+## 取り込んだ直後に、成功の帯が消えることがある不具合を直す（PR #73）
+
+- **日付**: 2026-12-07
+- **issue**: [#72](https://github.com/kumashii/PBL-individual/issues/72)
+- **プルリクエスト**: [#73](https://github.com/kumashii/PBL-individual/pull/73)
+- **何をしたか**:
+  全画面の骨組み（`AppShell`）は、ログインの確認が終わるまではヘッダーだけの形、終わるとメニュー付きの形で、各画面の中身を別の場所に置いていた。React は置き場所が変わると中身を作り直すので、確認が終わる前に字幕を取り込むと、「◯件の字幕を保存しました」の帯、「学習を始める」、選んだファイルや入力途中の URL が消えていた（データは保存されていた）。中身は、メニューの有り無しにかかわらず同じ入れ物の同じ位置に置き、入れ替えるのはヘッダーとメニューだけにした。メニューが無いときの入れ物は `display: contents` にして、見た目は変えていない。設計書（0.32）を更新した。このファイルでは、PR #71 の節をマージ済みに直した。
+- **追加したファイル**:
+  - `frontend/src/components/AppShell.test.tsx`
+- **変更したファイル**:
+  - `frontend/src/components/AppShell.tsx`、`frontend/src/app/globals.css`
+  - `docs/design.md`、`docs/verification-log.md`、`docs/What_I_did.md`
+- **なぜ**:
+  PR #71 の E2E を本物のアカウントで走らせたときに見つかった（人より速く操作したため）。回線やログインの確認が遅いときは、人の操作でも起きうる。
+- **どう確かめたか**:
+  `npx tsc --noEmit` と `npx vitest run`（`48 passed`。`AppShell.test.tsx` に 4 件追加。ログインの確認が後から終わっても・ログアウトしても中身の状態が残ること、メニューが無いときの入れ物の形、ログイン画面ではメニューを出さないこと）が通ることを確認した。直す前のコードでは 4 件とも失敗した。手元のログイン画面を、直す前と後で PC とスマホの幅で撮り、画像が完全に同じであることを確かめた。取り込み直後に帯が残ることの画面での確認は、stg に入ったあとに行う。詳細は [`docs/verification-log.md`](./verification-log.md) の「取り込んだ直後に成功の帯が消える不具合（issue #72）」を参照。
+- **つまずいたこと**:
+  なし。

@@ -71,6 +71,11 @@ body {
   min-width: 0;
 }
 
+/* メニューが無いとき（ログイン前・ログイン画面）の入れ物。箱を作らず、中身をそのまま body に並べたように見せる（issue #72）。 */
+.app-plain {
+  display: contents;
+}
+
 .sidebar {
   flex: 0 0 272px;
   width: 272px;
