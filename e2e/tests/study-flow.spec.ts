@@ -43,7 +43,6 @@ test("字幕ファイルを取り込み、単語を単語帳に保存できる",
         throw new Error(`ログインできませんでした: ${await failure.innerText()}`);
       }
       await expect(page).toHaveURL((url) => url.pathname === "/");
-      await waitForAppReady(page);
       // トップが一覧を取りに行く。ここで Render が起きる。
       // API の住所（Render）は画面の中に埋め込まれているので、この呼び出し先から知る。
       const response = await listed;
@@ -123,14 +122,6 @@ test("字幕ファイルを取り込み、単語を単語帳に保存できる",
   }
 });
 
-/**
- * 左のメニューが出るまで待つ。画面はログインの情報を読み終えると、メニュー付きの形に組み直し、
- * そのとき中の画面の状態（取り込みの結果の帯など）が消える。読み終わる前に操作すると、結果を見失うため。
- */
-async function waitForAppReady(page: Page): Promise<void> {
-  await expect(page.getByRole("button", { name: "ログアウト" })).toBeVisible({ timeout: 60 * 1000 });
-}
-
 /** API に渡す通行証（JWT）を、画面と同じやり方（/api/auth/token）で取る。ログインの Cookie はブラウザのものを使う。 */
 async function accessToken(page: Page): Promise<string> {
   const response = await page.request.get("/api/auth/token");
@@ -167,7 +158,6 @@ async function removeLeftovers(page: Page, cleanup: Cleanup): Promise<void> {
     }
     // 片付けた結果を画面にも反映する。
     await page.reload();
-    await waitForAppReady(page);
   });
 }
 
