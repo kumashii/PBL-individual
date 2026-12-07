@@ -11,6 +11,7 @@ from app.database import get_session
 from app.models import Source, SubtitleCue, User
 from app.schemas import (
     SourceCreate,
+    SourceDeleted,
     SourceDetail,
     SourceImportResult,
     SourceList,
@@ -150,6 +151,20 @@ def get_source(
     if source is None:
         raise ApiError(404, "NOT_FOUND", "指定されたソースが見つかりません。")
     return SourceDetail.model_validate(source)
+
+
+# E2E（issue #40）で取り込んだ字幕を、最後に片付けるために足した。画面にはまだ削除のボタンを置いていない。
+@router.delete("/sources/{source_id}", response_model=SourceDeleted)
+def delete_source(
+    source_id: uuid.UUID,
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> SourceDeleted:
+    if not sources_service.delete_source(session, user.id, source_id):
+        raise ApiError(404, "NOT_FOUND", "指定されたソースが見つかりません。")
+    session.commit()
+    logger.info("source deleted: id=%s", source_id)
+    return SourceDeleted(status="deleted", id=source_id)
 
 
 def _save_with_cues(

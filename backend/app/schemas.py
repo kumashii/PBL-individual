@@ -104,6 +104,11 @@ class VocabularyList(BaseModel):
     items: list[VocabularyItemRead]
 
 
+class SourceDeleted(BaseModel):
+    status: str
+    id: UUID
+
+
 class VocabularyDeleted(BaseModel):
     status: str
     id: UUID

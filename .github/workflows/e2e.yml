@@ -1,0 +1,71 @@
+# 動いている stg を相手に、大事な流れを 1 本だけブラウザで通しで確かめる（issue #40）。
+# ログイン → 字幕ファイルの取り込み → 学習画面 → 単語の意味 → 単語帳に保存 → 単語帳に出る。
+# 相手は stg なので、確かめるのは「いま stg で動いている版（dev の最新）」で、PR の変更そのものではない。
+# ログインの値は Secrets の E2E_USER_EMAIL / E2E_USER_PASSWORD から読む。無ければ、失敗にせずスキップする。
+name: E2E
+
+on:
+  pull_request:
+    branches: [dev, main]
+  workflow_dispatch:
+
+# 1 つのテスト用アカウントを使うので、同時に走らせない。途中で止めると片付けが残るので、止めずに順番待ちにする。
+concurrency:
+  group: e2e-stg
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: e2e (stg)
+    runs-on: ubuntu-latest
+    # Render の起動待ち（約 1 分）と、ブラウザの用意を入れて余裕をみる。
+    timeout-minutes: 15
+    env:
+      E2E_USER_EMAIL: ${{ secrets.E2E_USER_EMAIL }}
+      E2E_USER_PASSWORD: ${{ secrets.E2E_USER_PASSWORD }}
+    defaults:
+      run:
+        working-directory: e2e
+    steps:
+      - name: Check secrets
+        id: secrets
+        run: |
+          if [ -z "$E2E_USER_EMAIL" ] || [ -z "$E2E_USER_PASSWORD" ]; then
+            echo "::notice title=E2E をスキップ::Secrets の E2E_USER_EMAIL / E2E_USER_PASSWORD が空なので、E2E をスキップしました"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+        working-directory: .
+      # Secrets が空のときは、ブラウザの用意もしない（無料枠の時間を使わないため）。
+      - uses: actions/checkout@v6
+        if: steps.secrets.outputs.ready == 'true'
+      - uses: actions/setup-node@v6
+        if: steps.secrets.outputs.ready == 'true'
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+      - name: Install dependencies
+        if: steps.secrets.outputs.ready == 'true'
+        run: npm ci --no-audit --no-fund
+      - name: Install browser
+        if: steps.secrets.outputs.ready == 'true'
+        run: npx playwright install --with-deps chromium
+      # 失敗したときの test-results/ には入力欄の値（パスワード）が書かれる。アップロードするのは画面の写真（.png）だけにする。
+      - name: Playwright
+        if: steps.secrets.outputs.ready == 'true'
+        run: npx playwright test
+      # 失敗したときの画面だけを残す。error-context.md など、入力欄の値が書かれるファイルは含めない。
+      # ログイン画面の写真でも、パスワードの欄は伏せ字で写る。
+      - name: Upload screenshots
+        if: failure() && steps.secrets.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-screenshots
+          path: e2e/test-results/**/*.png
+          retention-days: 3
+          if-no-files-found: ignore
