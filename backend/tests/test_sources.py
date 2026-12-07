@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import Source, User
+from app.models import Source, SubtitleCue, User, VocabularyItem
 
 
 def count_sources(session: Session) -> int:
@@ -156,3 +156,69 @@ def test_list_sources_orders_same_created_at_by_id_desc(
     assert response.status_code == 200
     ids = [item["id"] for item in response.json()["items"]]
     assert ids == [str(large_id), str(small_id)]
+
+
+# DELETE /api/sources/{source_id}（issue #40。E2E で取り込んだ字幕を片付けるため）
+
+
+def _source_with_cue_and_word(db_session: Session, owner: User) -> tuple[Source, VocabularyItem]:
+    source = Source(user_id=owner.id, source_type="file", title="e2e.srt", original_filename="e2e.srt")
+    source.cues = [SubtitleCue(cue_index=0, start_ms=0, end_ms=1000, text="Hello there.")]
+    db_session.add(source)
+    db_session.flush()
+    word = VocabularyItem(user_id=owner.id, word="hello", source_id=source.id, cue_id=source.cues[0].id)
+    db_session.add(word)
+    db_session.commit()
+    return source, word
+
+
+def test_delete_source_removes_source_and_cues_but_keeps_vocabulary(
+    client: TestClient,
+    db_session: Session,
+    user: User,
+) -> None:
+    source, word = _source_with_cue_and_word(db_session, user)
+    source_id = source.id
+
+    response = client.delete(f"/api/sources/{source_id}")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "deleted", "id": str(source_id)}
+    db_session.expire_all()
+    assert db_session.get(Source, source_id) is None
+    assert db_session.scalar(select(func.count()).select_from(SubtitleCue).where(SubtitleCue.source_id == source_id)) == 0
+    # 覚えた語は残し、出どころだけを空にする。
+    kept = db_session.get(VocabularyItem, word.id)
+    assert kept is not None
+    assert kept.source_id is None
+    assert kept.cue_id is None
+    assert client.get(f"/api/sources/{source_id}").status_code == 404
+
+
+def test_delete_source_not_found(client: TestClient) -> None:
+    response = client.delete(f"/api/sources/{uuid.uuid4()}")
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "NOT_FOUND"
+
+
+def test_delete_source_of_other_user_is_not_found_and_kept(
+    client: TestClient,
+    db_session: Session,
+    other_user: User,
+) -> None:
+    theirs, _ = _source_with_cue_and_word(db_session, other_user)
+
+    response = client.delete(f"/api/sources/{theirs.id}")
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "NOT_FOUND"
+    db_session.expire_all()
+    assert db_session.get(Source, theirs.id) is not None
+
+
+def test_delete_source_rejects_malformed_id(client: TestClient) -> None:
+    response = client.delete("/api/sources/abc")
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "INVALID_REQUEST"

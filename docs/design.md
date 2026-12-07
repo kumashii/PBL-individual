@@ -332,7 +332,7 @@ erDiagram
 | API | ログイン |
 |-----|---------|
 | `GET /api/health` | 不要（Render のヘルスチェック用） |
-| `GET` / `POST /api/sources`、`POST /api/sources/youtube`、`POST /api/sources/files`、`GET /api/sources/{source_id}` | 必要。本人の分だけ |
+| `GET` / `POST /api/sources`、`POST /api/sources/youtube`、`POST /api/sources/files`、`GET` / `DELETE /api/sources/{source_id}` | 必要。本人の分だけ |
 | `GET /api/dictionary` | 必要（ログインなしだと外部辞書へのただ乗りの窓口になるため） |
 | `GET` / `POST /api/vocabulary`、`DELETE /api/vocabulary/{item_id}`、`POST /api/vocabulary/{item_id}/review` | 必要。本人の分だけ |
 | `GET` / `POST /api/sources/{source_id}/katakana` | 必要。本人のソースだけ |
@@ -499,6 +499,21 @@ Response:
 - `cues` は `cue_index` の順に並べる
 - 存在しない ID は `NOT_FOUND`（404）
 - ID が UUID の形でない場合は `INVALID_REQUEST`（400）
+
+```
+DELETE /api/sources/{source_id}
+- ソースを消す（issue #40。E2E で取り込んだ字幕を片付けるために足した。画面にはまだ削除のボタンを置いていない）
+
+Response:
+{
+  "status": "deleted",
+  "id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+}
+```
+
+- 字幕の行（`subtitle_cues`）と、その行のカタカナ・訳（`cue_katakana` / `cue_translations`）は、DB の `ON DELETE CASCADE` で一緒に消える
+- 単語帳の語は消さない。出典（`source_id` / `cue_id`）だけが空になる（`ON DELETE SET NULL`）。単語帳では「出典の字幕は削除されています」と出る
+- 存在しない ID・他人のソースは `NOT_FOUND`（404）。ID が UUID の形でない場合は `INVALID_REQUEST`（400）
 
 ### 3.5 単語の意味取得API
 
@@ -1306,7 +1321,15 @@ Response:
 PBL-individual/
 ├── .github/
 │   └── workflows/
-│       └── ci.yml        # PR で pytest・型チェック・ビルドを走らせる（issue #41）
+│       ├── ci.yml        # PR で pytest・型チェック・ビルドを走らせる（issue #41）
+│       └── e2e.yml       # stg を相手に E2E を 1 本走らせる（issue #40）
+├── e2e/                  # Playwright の E2E（issue #40）。frontend とは別に依存を持つ
+│   ├── package.json
+│   ├── playwright.config.ts
+│   ├── fixtures/
+│   │   └── e2e-sample.srt    # 自分で書いた短い英文の字幕
+│   └── tests/
+│       └── study-flow.spec.ts
 ├── docker-compose.yml
 ├── .env.example
 ├── .gitignore
@@ -1668,6 +1691,26 @@ npm test
 - テストでは辞書APIにも接続しない。`app.services.dictionary` の `requests.get` を差し替え、成功・404・タイムアウト・想定しない応答を作る。応答の例は、実際の Free Dictionary API の形を縮めてテストの中に書く
 - `test_dictionary.py` では英和辞書（`app.services.ejdict.japanese_meanings` と `all_meanings`）も差し替え、既定は「どの語も載っていない」にする。英和辞書の実データは `test_ejdict.py` と `test_inflection.py` で読む（同梱しているのでネットワークは使わない）
 
+### 16.5 E2E（issue #40）
+
+大事な流れを 1 本だけ、ブラウザを自動で操作して通しで確かめる。道具は Playwright（Chromium）。`e2e/` に、`frontend/` とは別の `package.json` で置く（画面のイメージや型チェックに E2E の依存を混ぜないため）。
+
+- **相手**: 動いている stg（https://pbl-individual-stg.vercel.app）。`E2E_BASE_URL` で変えられる。ログインは本物の Neon Auth、辞書も本物を使う。stg は `dev` の最新が動いているので、PR で走らせても、確かめるのは PR の変更ではなく、いまの stg である
+- **流れ**: ログイン → 自分で書いた短い英文の字幕（`e2e/fixtures/e2e-sample.srt`）を取り込む → 学習画面を開く → `window` を押して意味を出す → 単語帳に保存 → 単語帳に出ることを確かめる
+- **AI**: カタカナと日本語訳はオンにしない（新しいブラウザでは最初はオフ。オフであることも確かめる）。AI の回数を使わないため
+- **ログインの値**: GitHub Secrets の `E2E_USER_EMAIL` / `E2E_USER_PASSWORD`（stg の Neon Auth に作った E2E 専用のアカウント）。値はリポジトリや会話に書かない。空なら、テストは失敗ではなくスキップになる
+- **待ち時間**: Render の無料プランは止まっていると起動に約 1 分かかる。API を待つ所は 2 分、1 本全体は 5 分まで待つ。ログイン後の最初の一覧の取得が起動中のエラー（502 など）になったときは、`GET /api/health` が 200 になるまで 5 秒おきに 2 分まで待ってから続ける。辞書や保存を何度も呼ばないよう、やり直し（retry）はしない
+- **後片付け**: 成功しても失敗しても、保存した単語（`DELETE /api/vocabulary/{id}`）と取り込んだ字幕（`DELETE /api/sources/{id}`）を消す。前の回が途中で止まって残ったもの（表示名が `e2e-sample.srt` の字幕と、そのセリフの `window`）も、始めに消す。API の住所は、ログイン後にトップが一覧を取りに行く先から知り、通行証は画面と同じく `/api/auth/token` から取る
+- **秘密の扱い**: trace・動画・HTML のレポートは作らない。失敗したときの `test-results/`（`error-context.md`）には入力欄の値（パスワード）が書かれるので、CI では画面の写真（`.png`）だけを、3 日だけ残す形でアップロードする
+- **CI**: `.github/workflows/e2e.yml`。`dev` / `main` 向けの PR と、手動（workflow_dispatch）で走る。1 つのアカウントを使うので同時には走らせず、順番待ちにする。Secrets が空なら、ブラウザの用意もせずにスキップする
+
+```bash
+cd e2e
+npm ci
+npx playwright install chromium
+E2E_USER_EMAIL=... E2E_USER_PASSWORD=... npx playwright test
+```
+
 ---
 
 ## 変更履歴
@@ -1704,3 +1747,4 @@ npm test
 | 0.28 | 2026-12-06 | Griff | YouTube が `YouTubeRequestFailed` で断ったときも Supadata に頼むようにした（issue #66）。3.2 に、頼む断り方・頼まない断り方と、キーが無いときの文を追記 |
 | 0.29 | 2026-12-06 | Griff | 学習画面の字幕の欄の上まわりを整えた（issue #68）。AI の注意書きと操作説明をやめ、使用回数を右端の小さな `AI ◯/◯` にし、混み合いの待ちを赤い帯から行の中の 1 行に変えた |
 | 0.30 | 2026-12-06 | Griff | 本番環境の構成（1.2 の表）を書き、秘密情報の置き方（6.4）と TBD-005 を直した。レポートの提出期限が 2026-12-09 に延びたことを書いた（#8） |
+| 0.31 | 2026-12-06 | Griff | E2E（issue #40）を追加。16.5、ディレクトリ構成を追記。E2E で取り込んだ字幕を片付けるため、`DELETE /api/sources/{source_id}`（3 章、3.4）を追加 |

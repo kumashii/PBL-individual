@@ -29,6 +29,7 @@ PROTECTED = [
     ("POST", "/api/sources", {"title": "x"}),
     ("POST", "/api/sources/youtube", {"video_id": "jNQXAC9IVRw"}),
     ("GET", f"/api/sources/{uuid.UUID(int=1)}", None),
+    ("DELETE", f"/api/sources/{uuid.UUID(int=1)}", None),
     ("GET", "/api/vocabulary", None),
     ("POST", "/api/vocabulary", {"word": "hello"}),
     ("DELETE", f"/api/vocabulary/{uuid.UUID(int=1)}", None),
