@@ -683,3 +683,22 @@
   docs とテンプレートだけの変更で、コードは変えていない。Render の本番の API の設定（ブランチが `main`、自動デプロイが「コミットのたび」）を管理画面で確かめた。`main` に push したときに本番に自動で入ることは、次のリリース PR で確かめる。詳細は [`docs/verification-log.md`](./verification-log.md) の「本番の自動デプロイの設定（#8）」を参照。
 - **つまずいたこと**:
   なし。
+
+## 取り込んだ直後に、成功の帯が消えることがある不具合を直す（PR #PRNUM）
+
+- **日付**: 2026-12-07
+- **issue**: [#72](https://github.com/kumashii/PBL-individual/issues/72)
+- **プルリクエスト**: [#PRNUM](https://github.com/kumashii/PBL-individual/pull/PRNUM)
+- **何をしたか**:
+  全画面の骨組み（`AppShell`）は、ログインの確認が終わるまではヘッダーだけの形、終わるとメニュー付きの形で、各画面の中身を別の場所に置いていた。React は置き場所が変わると中身を作り直すので、確認が終わる前に字幕を取り込むと、「◯件の字幕を保存しました」の帯、「学習を始める」、選んだファイルや入力途中の URL が消えていた（データは保存されていた）。中身は、メニューの有り無しにかかわらず同じ入れ物の同じ位置に置き、入れ替えるのはヘッダーとメニューだけにした。メニューが無いときの入れ物は `display: contents` にして、見た目は変えていない。設計書（0.32）を更新した。
+- **追加したファイル**:
+  - `frontend/src/components/AppShell.test.tsx`
+- **変更したファイル**:
+  - `frontend/src/components/AppShell.tsx`、`frontend/src/app/globals.css`
+  - `docs/design.md`、`docs/verification-log.md`、`docs/What_I_did.md`
+- **なぜ**:
+  PR #71 の E2E を本物のアカウントで走らせたときに見つかった（人より速く操作したため）。回線やログインの確認が遅いときは、人の操作でも起きうる。
+- **どう確かめたか**:
+  `npx tsc --noEmit` と `npx vitest run`（`48 passed`。`AppShell.test.tsx` に 4 件追加。ログインの確認が後から終わっても・ログアウトしても中身の状態が残ること、メニューが無いときの入れ物の形、ログイン画面ではメニューを出さないこと）が通ることを確認した。直す前のコードでは 4 件とも失敗した。手元のログイン画面を、直す前と後で PC とスマホの幅で撮り、画像が完全に同じであることを確かめた。取り込み直後に帯が残ることの画面での確認は、stg に入ったあとに行う。詳細は [`docs/verification-log.md`](./verification-log.md) の「取り込んだ直後に成功の帯が消える不具合（issue #72）」を参照。
+- **つまずいたこと**:
+  なし。

@@ -29,9 +29,17 @@ export function AppShell({ children }: { children: ReactNode }) {
   const session = authClient.useSession();
   const user = session.data?.user ?? null;
 
-  if (user === null || pathname.startsWith("/auth/")) {
-    return (
-      <>
+  const withSidebar = user !== null && !pathname.startsWith("/auth/");
+
+  // 中身（children）は、メニューの有り無しにかかわらず、同じ入れ物の同じ位置に置く（issue #72）。
+  // 置き場所が変わると React は中身を作り直し、ログインの確認が終わった瞬間に、取り込みの結果の帯や
+  // 入力途中の値が消えていた。入れ替えるのは、上のヘッダーと左のメニューだけにする。
+  // メニューが無いときの入れ物は display: contents にして、今までどおりの並び（ヘッダーの下に中身）に見せる。
+  return (
+    <div className={withSidebar ? "app-shell" : "app-plain"}>
+      {withSidebar ? (
+        <Sidebar pathname={pathname} email={user.email} />
+      ) : (
         <header className="header">
           <h1>
             <Link href="/" className="header-brand">
@@ -40,15 +48,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             </Link>
           </h1>
         </header>
-        {children}
-      </>
-    );
-  }
-
-  return (
-    <div className="app-shell">
-      <Sidebar pathname={pathname} email={user.email} />
-      <div className="app-content">{children}</div>
+      )}
+      <div className={withSidebar ? "app-content" : "app-plain"}>{children}</div>
     </div>
   );
 }
