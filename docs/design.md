@@ -1701,7 +1701,7 @@ npm test
 - **ログインの値**: GitHub Secrets の `E2E_USER_EMAIL` / `E2E_USER_PASSWORD`（stg の Neon Auth に作った E2E 専用のアカウント）。値はリポジトリや会話に書かない。空なら、テストは失敗ではなくスキップになる
 - **待ち時間**: Render の無料プランは止まっていると起動に約 1 分かかる。API を待つ所は 2 分、1 本全体は 5 分まで待つ。ログイン後の最初の一覧の取得が起動中のエラー（502 など）になったときは、`GET /api/health` が 200 になるまで 5 秒おきに 2 分まで待ってから続ける。辞書や保存を何度も呼ばないよう、やり直し（retry）はしない
 - **後片付け**: 成功しても失敗しても、保存した単語（`DELETE /api/vocabulary/{id}`）と取り込んだ字幕（`DELETE /api/sources/{id}`）を消す。前の回が途中で止まって残ったもの（表示名が `e2e-sample.srt` の字幕と、そのセリフの `window`）も、始めに消す。API の住所は、ログイン後にトップが一覧を取りに行く先から知り、通行証は画面と同じく `/api/auth/token` から取る
-- **秘密の扱い**: trace・動画・HTML のレポートは作らない。失敗したときの `test-results/`（`error-context.md`）には入力欄の値（パスワード）が書かれるので、CI ではアップロードしない
+- **秘密の扱い**: trace・動画・HTML のレポートは作らない。失敗したときの `test-results/`（`error-context.md`）には入力欄の値（パスワード）が書かれるので、CI では画面の写真（`.png`）だけを、3 日だけ残す形でアップロードする
 - **CI**: `.github/workflows/e2e.yml`。`dev` / `main` 向けの PR と、手動（workflow_dispatch）で走る。1 つのアカウントを使うので同時には走らせず、順番待ちにする。Secrets が空なら、ブラウザの用意もせずにスキップする
 
 ```bash

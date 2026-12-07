@@ -20,7 +20,7 @@ export default defineConfig({
     trace: "off",
     video: "off",
     // 失敗したときの画面だけ手元に残す。test-results/ の error-context.md には入力欄の値（パスワードも）が書かれるので、
-    // CI ではアップロードしない。
+    // CI では画面の写真（.png）だけをアップロードする。
     screenshot: "only-on-failure",
     navigationTimeout: 90 * 1000,
     actionTimeout: 30 * 1000,

@@ -55,7 +55,17 @@ jobs:
       - name: Install browser
         if: steps.secrets.outputs.ready == 'true'
         run: npx playwright install --with-deps chromium
-      # 失敗したときの test-results/ は、入力欄の値（パスワード）が書かれるので、アップロードしない。
+      # 失敗したときの test-results/ には入力欄の値（パスワード）が書かれる。アップロードするのは画面の写真（.png）だけにする。
       - name: Playwright
         if: steps.secrets.outputs.ready == 'true'
         run: npx playwright test
+      # 失敗したときの画面だけを残す。error-context.md など、入力欄の値が書かれるファイルは含めない。
+      # ログイン画面の写真でも、パスワードの欄は伏せ字で写る。
+      - name: Upload screenshots
+        if: failure() && steps.secrets.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-screenshots
+          path: e2e/test-results/**/*.png
+          retention-days: 3
+          if-no-files-found: ignore
