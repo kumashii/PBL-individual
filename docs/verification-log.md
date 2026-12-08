@@ -1098,7 +1098,7 @@ transcript fetched: video_id=8R-sWjGS6GM via=supadata language=en raw_cue_count=
 
 | 確認 | 結果 |
 |------|------|
-| `docker compose exec backend pytest` | `406 passed, 1 warning`（20 件追加） |
+| `docker compose exec backend pytest` | `408 passed, 1 warning`（`test_profile.py` に 20 件、`test_auth.py` に 2 件追加） |
 | 文字数の確かめをわざと外す | `test_profile.py` が 1 件失敗する |
 | 学習の記録を本人の分に絞る条件をわざと外す | `test_profile.py` が 1 件失敗する |
 | `cd frontend && npx tsc --noEmit` | 通る |
