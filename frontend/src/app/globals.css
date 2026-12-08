@@ -1935,12 +1935,6 @@ a.button-secondary {
   color: var(--color-text);
 }
 
-.profile-note {
-  margin: 0;
-  font-size: 0.85rem;
-  color: #5f5f5f;
-}
-
 .profile-breakdown {
   display: flex;
   flex-direction: column;

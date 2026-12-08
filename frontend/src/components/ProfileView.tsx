@@ -200,9 +200,6 @@ function StudyRecord({ profile }: { profile: Profile }) {
           tip={(week) => `${shortDate(week.week_start)} の週の終わり：${week.total} 語`}
         />
       </div>
-      <p className="profile-note">
-        棒や点にマウスを乗せると、その週の数が出ます。週は月曜日から数えます。単語帳から消した単語は数えません。
-      </p>
     </>
   );
 }
