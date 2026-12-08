@@ -164,3 +164,41 @@ class AiUsageRead(BaseModel):
     limit: int
     remaining: int
 
+
+
+# プロフィール（issue #76）
+
+
+class ProfileUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # 空・長すぎる・使えない文字の確かめは services でまとめて行い、理由ごとの日本語を返す。
+    # ここの上限は、とても長い本文をそのまま受け取らないための守りだけ。
+    display_name: str = Field(max_length=1000)
+
+
+class ProfileWeekRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    week_start: date_type
+    saved: int
+    total: int
+
+
+class ProfileStatsRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    vocabulary_count: int
+    reviewed_count: int
+    known_count: int
+    learning_count: int
+    unreviewed_count: int
+    weeks: list[ProfileWeekRead]
+
+
+class ProfileRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    email: str | None
+    display_name: str | None
+    stats: ProfileStatsRead
