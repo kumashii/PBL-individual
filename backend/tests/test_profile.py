@@ -261,7 +261,7 @@ def test_update_avatar_can_reset_to_initial(client: TestClient, db_session: Sess
 @pytest.mark.parametrize(
     ("body", "message"),
     [
-        ({"animal": "dragon"}, "用意していない動物です。"),
+        ({"animal": "dragon", "accessory": None}, "用意していない動物です。"),
         ({"animal": "cat", "accessory": "cape"}, "用意していない小物です。"),
         ({"animal": "cat", "accessory": "crown"}, "この小物はまだ使えません。"),
     ],
@@ -278,10 +278,35 @@ def test_update_avatar_rejects_invalid_values(
 
 
 def test_update_avatar_rejects_unknown_field(client: TestClient) -> None:
-    response = client.put("/api/profile/avatar", json={"animal": "cat", "color": "red"})
+    response = client.put("/api/profile/avatar", json={"animal": "cat", "accessory": None, "color": "red"})
 
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "INVALID_REQUEST"
+
+
+def test_update_avatar_requires_both_fields(client: TestClient, db_session: Session, user: User) -> None:
+    client.put("/api/profile/avatar", json={"animal": "cat", "accessory": "ribbon"})
+
+    # 小物を送らないと、保存済みの小物を黙って消さずに断る。
+    response = client.put("/api/profile/avatar", json={"animal": "dog"})
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "INVALID_REQUEST"
+    db_session.refresh(user)
+    assert (user.avatar_animal, user.avatar_accessory) == ("cat", "ribbon")
+
+
+def test_glasses_unlock_at_thirty_words(client: TestClient, db_session: Session, user: User) -> None:
+    for index in range(29):
+        _add_item(db_session, user, f"word{index}")
+    response = client.put("/api/profile/avatar", json={"animal": "owl", "accessory": "glasses"})
+    assert response.status_code == 400
+
+    _add_item(db_session, user, "word29")
+    response = client.put("/api/profile/avatar", json={"animal": "owl", "accessory": "glasses"})
+
+    assert response.status_code == 200
+    assert response.json()["avatar"] == {"animal": "owl", "accessory": "glasses"}
 
 
 def test_update_avatar_unlocks_accessory_by_known_words(client: TestClient, db_session: Session, user: User) -> None:
@@ -315,7 +340,7 @@ def test_accessory_is_hidden_when_condition_is_no_longer_met(
 def test_update_avatar_changes_only_own_avatar(
     client: TestClient, db_session: Session, user: User, other_user: User
 ) -> None:
-    client.put("/api/profile/avatar", json={"animal": "cat"})
+    client.put("/api/profile/avatar", json={"animal": "cat", "accessory": None})
 
     db_session.refresh(other_user)
     assert other_user.avatar_animal is None
@@ -324,6 +349,6 @@ def test_update_avatar_changes_only_own_avatar(
 
 
 def test_update_avatar_requires_login(anon_client: TestClient) -> None:
-    response = anon_client.put("/api/profile/avatar", json={"animal": "cat"})
+    response = anon_client.put("/api/profile/avatar", json={"animal": "cat", "accessory": None})
 
     assert response.status_code == 401

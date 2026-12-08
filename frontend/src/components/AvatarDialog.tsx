@@ -44,6 +44,31 @@ export function AvatarDialog({
     if (event.key === "Escape" && !saving) {
       event.stopPropagation();
       onClose();
+      return;
+    }
+    if (event.key === "Tab") {
+      keepFocusInside(event);
+    }
+  }
+
+  // Tab で窓の外（後ろの画面）へ移らないよう、最後の次は最初に、最初の前は最後に戻す。
+  function keepFocusInside(event: KeyboardEvent<HTMLDivElement>) {
+    const focusable = Array.from(
+      dialogRef.current?.querySelectorAll<HTMLElement>("button:not(:disabled), [href], input, [tabindex]:not([tabindex='-1'])") ?? [],
+    );
+    if (focusable.length === 0) {
+      return;
+    }
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const active = document.activeElement;
+    const inside = active instanceof HTMLElement && dialogRef.current?.contains(active);
+    if (event.shiftKey && (active === first || !inside)) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (active === last || !inside)) {
+      event.preventDefault();
+      first.focus();
     }
   }
 

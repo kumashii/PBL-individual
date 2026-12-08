@@ -42,7 +42,7 @@ PROTECTED = [
     ("GET", "/api/ai/usage", None),
     ("GET", "/api/profile", None),
     ("PUT", "/api/profile", {"display_name": "山田"}),
-    ("PUT", "/api/profile/avatar", {"animal": "cat"}),
+    ("PUT", "/api/profile/avatar", {"animal": "cat", "accessory": None}),
 ]
 
 

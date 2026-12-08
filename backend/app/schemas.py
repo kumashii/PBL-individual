@@ -216,8 +216,10 @@ class AvatarUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     # 選べる名前かどうかは services で確かめ、理由ごとの日本語を返す。ここは長すぎる値を受け取らない守りだけ。
-    animal: str | None = Field(default=None, max_length=50)
-    accessory: str | None = Field(default=None, max_length=50)
+    # どちらも省略させない（省略を null と同じに扱うと、動物だけ送ったときに保存済みの小物が黙って消えるため）。
+    # 未設定に戻すときは、null をはっきり送る。
+    animal: str | None = Field(max_length=50)
+    accessory: str | None = Field(max_length=50)
 
 
 class ProfileRead(BaseModel):

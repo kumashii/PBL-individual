@@ -192,6 +192,28 @@ describe("アイコンを選ぶ窓（issue #80）", () => {
     expect(api.updateAvatar).not.toHaveBeenCalled();
   });
 
+  it("Tab で窓の外へ出ず、最後の次は最初に、最初の前は最後に戻る", async () => {
+    const dialog = await openDialog();
+    const close = within(dialog).getByRole("button", { name: "閉じる" });
+    const confirmButton = within(dialog).getByRole("button", { name: "これにする" });
+
+    confirmButton.focus();
+    fireEvent.keyDown(confirmButton, { key: "Tab" });
+    expect(document.activeElement).toBe(close);
+
+    fireEvent.keyDown(close, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(confirmButton);
+  });
+
+  it("Esc で閉じ、保存しない", async () => {
+    const dialog = await openDialog();
+
+    fireEvent.keyDown(dialog, { key: "Escape" });
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.updateAvatar).not.toHaveBeenCalled();
+  });
+
   it("保存を断られたら、理由を窓の中に出す", async () => {
     const dialog = await openDialog();
     api.updateAvatar.mockRejectedValue(new ApiError("INVALID_REQUEST", "この小物はまだ使えません。", 400));

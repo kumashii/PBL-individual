@@ -1128,11 +1128,11 @@ transcript fetched: video_id=8R-sWjGS6GM via=supadata language=en raw_cue_count=
 
 | 確認 | 結果 |
 |------|------|
-| `docker compose exec backend pytest` | `420 passed, 1 warning`（`test_profile.py` に 11 件、`test_auth.py` に 1 件追加） |
+| `docker compose exec backend pytest` | `422 passed, 1 warning`（`test_profile.py` に 13 件、`test_auth.py` に 1 件追加。レビューのあと、メガネの境目と、小物を省いた送り方を断るテストを足した） |
 | 小物の条件の確かめをわざと外す | `test_profile.py` が 2 件失敗する |
 | 動物の名前の確かめをわざと外す | `test_profile.py` が 1 件失敗する |
 | `cd frontend && npx tsc --noEmit` | 通る |
-| `npx vitest run` | `72 passed`（9 件追加） |
+| `npx vitest run` | `74 passed`（11 件追加。レビューのあと、窓の中で Tab が回ることと Esc で閉じることのテストを足した） |
 | 手元でログインして `/profile` の「アイコンを変える」を押す | 窓が開き、上に見本、「動物」「小物」のタブ、13 個の選択肢（最初は「頭文字」）、「やめる」「これにする」が出る |
 | ネコを選び、「小物」のタブで見る（単語 0 件の人） | どの小物もネコにかぶせて並ぶ。リボンは押せ、メガネ〜王冠は薄く、鍵と条件（「単語帳 30 語」「覚えた 50 語」など）が出て押せない |
 | リボンを選んで「これにする」 | 窓が閉じ、プロフィールの丸とメニューの丸がリボンのネコになる。再読み込みしても残る |
