@@ -242,6 +242,9 @@ class User(Base):
     name: Mapped[str | None] = mapped_column(String(200))
     # 本人がプロフィールで決める表示名（issue #76）。name と違い、ログインしても上書きしない。まだ決めていなければ NULL。
     display_name: Mapped[str | None] = mapped_column(String(20))
+    # プロフィールのアイコン（issue #80）。選んだ動物と小物の名前。まだ選んでいなければ NULL（頭文字の丸を出す）。
+    avatar_animal: Mapped[str | None] = mapped_column(String(20))
+    avatar_accessory: Mapped[str | None] = mapped_column(String(20))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=text("now()"),

@@ -5,11 +5,11 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { AppMark } from "@/components/AppMark";
+import { Avatar } from "@/components/Avatar";
 import { useProfile } from "@/components/ProfileProvider";
 import { useVocabulary } from "@/components/VocabularyProvider";
 import { SIGN_IN_PATH } from "@/lib/api";
 import { authClient } from "@/lib/auth/client";
-import { initialOf } from "@/lib/profile";
 
 // 開いた・畳んだの状態をブラウザに覚えさせる。学習画面とほかの画面で分けて覚える。
 // 学習画面は動画と字幕を広く見せたいので畳んで使い、ほかの画面は説明付きのメニューを開いて使う、という使い分けを
@@ -59,7 +59,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 function Sidebar({ pathname, email }: { pathname: string; email: string }) {
   const { items, loading, error } = useVocabulary();
-  const { displayName, loading: profileLoading } = useProfile();
+  const { displayName, avatar, loading: profileLoading } = useProfile();
   const [signingOut, setSigningOut] = useState(false);
   const area: Area = pathname.startsWith("/study/") ? "study" : "other";
   const [stored, setStored] = useState<Partial<Record<Area, boolean>>>({});
@@ -190,9 +190,8 @@ function Sidebar({ pathname, email }: { pathname: string; email: string }) {
           aria-label={`プロフィール（${displayName ?? email}）`}
           title={collapsed ? "プロフィール" : undefined}
         >
-          <span className={`sidebar-avatar${displayName ? "" : " is-empty"}`} aria-hidden="true">
-            {displayName ? initialOf(displayName) : <PersonIcon />}
-          </span>
+          {/* 選んだ動物と小物（issue #80）。選んでいなければ頭文字の丸、名前も無ければ人の形。 */}
+          <Avatar animal={avatar.animal} accessory={avatar.accessory} name={displayName} size={36} className="sidebar-avatar" />
           <span className="sidebar-me-text">
             {displayName ? (
               <span className="sidebar-me-name">{displayName}</span>
@@ -277,15 +276,6 @@ function SignOutIcon() {
       <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3" />
       <path d="M10 16l-4-4 4-4" />
       <path d="M6 12h10" />
-    </Svg>
-  );
-}
-
-function PersonIcon() {
-  return (
-    <Svg size={20}>
-      <circle cx="12" cy="8" r="4" />
-      <path d="M4 21a8 8 0 0 1 16 0" />
     </Svg>
   );
 }

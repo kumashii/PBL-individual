@@ -29,7 +29,13 @@ vi.mock("@/components/VocabularyProvider", () => ({
 }));
 
 vi.mock("@/components/ProfileProvider", () => ({
-  useProfile: () => ({ displayName: null, loading: false, setDisplayName: () => undefined }),
+  useProfile: () => ({
+    displayName: null,
+    avatar: { animal: null, accessory: null },
+    loading: false,
+    setDisplayName: () => undefined,
+    setAvatar: () => undefined,
+  }),
 }));
 
 // jsdom の上では import.meta.url が file: にならないので、テストを走らせる場所（frontend）から指す。

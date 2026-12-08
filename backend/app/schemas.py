@@ -196,9 +196,35 @@ class ProfileStatsRead(BaseModel):
     weeks: list[ProfileWeekRead]
 
 
+class AvatarRead(BaseModel):
+    # 選んだ動物（未設定なら null で、頭文字の丸を出す）と、今つけて見せる小物（issue #80）。
+    animal: str | None
+    accessory: str | None
+
+
+class AccessoryRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    key: str
+    unlocked: bool
+    # 使えるようになる条件。"vocabulary"（単語帳の単語数）か "known"（覚えた数）。最初から使えるものは null。
+    requirement_kind: Literal["vocabulary", "known"] | None
+    requirement_count: int
+
+
+class AvatarUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # 選べる名前かどうかは services で確かめ、理由ごとの日本語を返す。ここは長すぎる値を受け取らない守りだけ。
+    animal: str | None = Field(default=None, max_length=50)
+    accessory: str | None = Field(default=None, max_length=50)
+
+
 class ProfileRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     email: str | None
     display_name: str | None
+    avatar: AvatarRead
+    accessories: list[AccessoryRead]
     stats: ProfileStatsRead

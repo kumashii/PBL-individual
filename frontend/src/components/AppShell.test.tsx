@@ -27,7 +27,13 @@ vi.mock("@/components/VocabularyProvider", () => ({
 }));
 
 vi.mock("@/components/ProfileProvider", () => ({
-  useProfile: () => ({ displayName: auth.displayName, loading: false, setDisplayName: () => undefined }),
+  useProfile: () => ({
+    displayName: auth.displayName,
+    avatar: { animal: null, accessory: null },
+    loading: false,
+    setDisplayName: () => undefined,
+    setAvatar: () => undefined,
+  }),
 }));
 
 afterEach(() => {

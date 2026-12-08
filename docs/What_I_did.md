@@ -748,7 +748,7 @@
 
 - **日付**: 2026-12-08
 - **issue**: [#76](https://github.com/kumashii/PBL-individual/issues/76)
-- **プルリクエスト**: [#79](https://github.com/kumashii/PBL-individual/pull/79)
+- **プルリクエスト**: [#79](https://github.com/kumashii/PBL-individual/pull/79)（マージ済み、2026-12-08）
 - **何をしたか**:
   プロフィール画面の一番下にあった説明文（「棒や点にマウスを乗せると、その週の数が出ます。週は月曜日から数えます。単語帳から消した単語は数えません。」）と、その CSS を外した。マウスを乗せると数が出る動きと、読み上げ用の見えない表はそのまま。設計書の 5.1 を直した。このファイルでは、PR #78 の節をマージ済みに直した。
 - **変更したファイル**:
@@ -760,3 +760,24 @@
   `cd frontend && npx tsc --noEmit` と `npx vitest run`（`63 passed`）が通ることを確認した。
 - **つまずいたこと**:
   なし。
+
+## プロフィールのアイコンを、動物と小物から選べるようにする（PR #NN）
+
+- **日付**: 2026-12-08
+- **issue**: [#80](https://github.com/kumashii/PBL-individual/issues/80)
+- **プルリクエスト**: [#NN](https://github.com/kumashii/PBL-individual/pull/NN)
+- **何をしたか**:
+  プロフィールのアイコン（名前の横の丸）を、アプリが用意した動物 12 種から選べるようにし、小物（リボン・メガネ・ヘッドホン・ベレー帽・マフラー・王冠）を 1 つ重ねられるようにした。絵は SVG でアプリに同梱し（`components/Avatar`）、`users` には選んだ動物と小物の名前だけを置く（マイグレーション 0009 で `avatar_animal`・`avatar_accessory` を追加）。`PUT /api/profile/avatar` で保存し、`GET /api/profile` は、今のアイコンと、小物ごとに使えるかと条件を返す。リボン以外の小物は、ごほうびとして、単語帳の単語数（メガネ 30 語）や覚えた数（ヘッドホン 50 語〜王冠 500 語）が条件に届くと使えるようになる。条件は今の数で判定し、新しい記録は増やしていないので、覚えた数が条件を下回ると小物は外れて見える。用意していない名前と、まだ使えない小物は保存しない。画面では、プロフィールの「アイコンを変える」で小さな窓を開き、上の見本で組み合わせを見ながら、「動物」「小物」のタブで選んで「これにする」で保存する。まだ使えない小物は薄くし、鍵と条件を出して押せないようにした。左のメニューの丸も同じアイコンにした。見せ方（窓で開く、タブ、小物の種類）と条件の数は、オーナーがモックで決めた。要件定義書（0.14）・設計書（0.34）・README を更新した。このファイルでは、PR #79 の節をマージ済みに直した。
+- **追加したファイル**:
+  - `backend/alembic/versions/0009_avatar_add_avatar_columns.py`
+  - `frontend/src/components/Avatar.tsx`、`frontend/src/components/Avatar.test.tsx`、`frontend/src/components/AvatarDialog.tsx`、`frontend/src/lib/avatar.ts`
+- **変更したファイル**:
+  - `backend/app/api/profile.py`、`backend/app/services/profile.py`、`backend/app/models.py`、`backend/app/schemas.py`、`backend/tests/test_profile.py`、`backend/tests/test_auth.py`
+  - `frontend/src/app/globals.css`、`frontend/src/components/AppShell.tsx`、`frontend/src/components/AppShell.test.tsx`、`frontend/src/components/AppMark.test.tsx`、`frontend/src/components/ProfileProvider.tsx`、`frontend/src/components/ProfileView.tsx`、`frontend/src/components/ProfileView.test.tsx`、`frontend/src/lib/api.ts`
+  - `README.md`、`docs/requirements.md`、`docs/design.md`、`docs/verification-log.md`、`docs/What_I_did.md`
+- **なぜ**:
+  issue #80。アイコンを自分らしくできるようにするため。写真のアップロードは画像の置き場所が要り、登録や料金がかかりうるので、同梱の絵から選ぶ形にした。小物とごほうびは、オーナーの希望で同じ PR に入れた。
+- **どう確かめたか**:
+  `docker compose exec backend pytest`（`420 passed, 1 warning`。`test_profile.py` に 11 件、`test_auth.py` に 1 件追加。未設定のときの形と小物の条件、動物と小物の保存と読み直し、頭文字に戻せること、用意していない動物・小物とまだ使えない小物と知らない項目は 400、覚えた数が 50 に届くとヘッドホンが使えること、覚えた数が減ると小物が外れて見えること、他人のアイコンを変えないこと、通行証なしは 401）が通ることを確認した。小物の条件の確かめと、動物の名前の確かめをそれぞれわざと外すと、テストが失敗することも確かめた。フロントエンドは `npx tsc --noEmit`、`npx vitest run`（`72 passed`。9 件追加）が通った。手元の画面で、窓を開き、ネコとリボンを選んで保存すると、プロフィールとメニューの丸が変わり、再読み込みしても残ることを確かめた。まだ使えない小物は薄く、鍵と条件が出た。確かめたあと、手元のアカウントのアイコンは未設定に戻した。詳細は [`docs/verification-log.md`](./verification-log.md) の「プロフィールのアイコン（issue #80）」を参照。
+- **つまずいたこと**:
+  名前が無い人には、動物を選ばないときに頭文字ではなく人の形が出るのに、選ぶ窓では「頭文字」と書いていた。名前が無いときは「なし」と書くようにした。手元でのビルドは、開発中の画面のサーバーと同じフォルダを使うので行わず、CI のビルドで確かめることにした。

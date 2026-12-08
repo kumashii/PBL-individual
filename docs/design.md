@@ -65,6 +65,8 @@ erDiagram
         VARCHAR email
         VARCHAR name
         VARCHAR display_name
+        VARCHAR avatar_animal
+        VARCHAR avatar_accessory
         TIMESTAMPTZ created_at
     }
     sources {
@@ -136,13 +138,15 @@ erDiagram
 | email | VARCHAR(320) | YES | NULL | 表示用。JWT の `email` |
 | name | VARCHAR(200) | YES | NULL | 表示用。JWT の `name` |
 | display_name | VARCHAR(20) | YES | NULL | 本人がプロフィールで決めた表示名（FR-013、issue #76）。まだ決めていなければ NULL。マイグレーション 0008 で追加 |
+| avatar_animal | VARCHAR(20) | YES | NULL | プロフィールのアイコンの動物の名前（`bear` など。issue #80）。NULL なら選んでいない（頭文字の丸）。マイグレーション 0009 で追加 |
+| avatar_accessory | VARCHAR(20) | YES | NULL | アイコンに重ねる小物の名前（`ribbon` など。issue #80）。NULL なら小物なし。マイグレーション 0009 で追加 |
 | created_at | TIMESTAMPTZ | NO | now() | 作成日時 |
 
 **制約**:
 
 - UNIQUE (`auth_user_id`)
 
-パスワードの列は置かない。ログインと通行証の発行は Neon Auth に任せる（6.1）。初めて正当な JWT が来たときに行を作り、`email` と `name` はログインのたびに JWT の値に合わせる（正は Neon Auth の側）。`display_name` は本人が決める値なので、ログインしても上書きしない（`name` を使い回さないのはこのため）。Neon が管理する `neon_auth` スキーマは、アプリのマイグレーションで触らない。
+パスワードの列は置かない。ログインと通行証の発行は Neon Auth に任せる（6.1）。初めて正当な JWT が来たときに行を作り、`email` と `name` はログインのたびに JWT の値に合わせる（正は Neon Auth の側）。`display_name` は本人が決める値なので、ログインしても上書きしない（`name` を使い回さないのはこのため）。`avatar_animal` と `avatar_accessory` に入れてよい値は services（`app.services.profile`）で確かめる。動物や小物を足すたびに制約を作り直さなくて済むよう、CHECK 制約は付けない。Neon が管理する `neon_auth` スキーマは、アプリのマイグレーションで触らない。
 
 マイグレーション（リビジョン `0004_users`）でこの表を作り、`sources` と `vocabulary_items` に `user_id` を足す。制約名は `uq_users_auth_user_id`。ログイン前に保存したデータは誰の分かわからないので、このマイグレーションで `sources`（字幕も一緒に）と `vocabulary_items` を削除してから、`user_id` を NOT NULL にする。
 
@@ -340,7 +344,7 @@ erDiagram
 | `GET` / `POST /api/sources/{source_id}/katakana` | 必要。本人のソースだけ |
 | `GET` / `POST /api/sources/{source_id}/translations` | 必要。本人のソースだけ |
 | `GET /api/ai/usage` | 必要（回数はアプリ全体で 1 つ） |
-| `GET` / `PUT /api/profile` | 必要。いつもログイン中の本人の分（ID を受け取らないので、他人の分は指定できない） |
+| `GET` / `PUT /api/profile`、`PUT /api/profile/avatar` | 必要。いつもログイン中の本人の分（ID を受け取らないので、他人の分は指定できない） |
 
 エラー時の形式は「7. エラーハンドリング」に従う。
 
@@ -663,6 +667,13 @@ Response:
 {
   "email": "user@example.com",
   "display_name": "山田 太郎",
+  "avatar": { "animal": "cat", "accessory": "glasses" },
+  "accessories": [
+    { "key": "ribbon", "unlocked": true, "requirement_kind": null, "requirement_count": 0 },
+    { "key": "glasses", "unlocked": true, "requirement_kind": "vocabulary", "requirement_count": 30 },
+    { "key": "headphones", "unlocked": false, "requirement_kind": "known", "requirement_count": 50 },
+    "...（ベレー帽、マフラー、王冠）"
+  ],
   "stats": {
     "vocabulary_count": 58,
     "reviewed_count": 42,
@@ -694,6 +705,21 @@ Response: GET /api/profile と同じ形
   - `weeks`: 今週を含む最近 8 週。週は日本時間（+9 時間で固定。夏時間が無いため）の月曜日から数える。`saved` はその週に保存した数、`total` はその週の終わりまでに保存した数（8 週より前の単語も含む）
   - 単語帳から消した単語は行が残らないので、どちらにも数えない。日ごとの復習の回数は、答えの履歴を持たないので出さない（オーナーの判断）
 - 件数が少ない単一利用者の MVP のため、保存日時は本人の分を全部読み、週の数は services で数える
+
+```
+PUT /api/profile/avatar
+- アイコンの動物と小物を保存する（issue #80）
+
+Request:
+{ "animal": "cat", "accessory": "glasses" }
+
+Response: GET /api/profile と同じ形
+```
+
+- `animal` は `bear`・`cat`・`dog`・`rabbit`・`panda`・`penguin`・`fox`・`owl`・`frog`・`koala`・`chick`・`hamster` のどれか、または null（選んでいない。頭文字の丸）。`accessory` は `ribbon`・`glasses`・`headphones`・`beret`・`scarf`・`crown` のどれか、または null
+- 用意していない名前は「用意していない動物です。」「用意していない小物です。」、まだ使えない小物は「この小物はまだ使えません。」で `INVALID_REQUEST`（400）。知らない項目も `INVALID_REQUEST`
+- 小物が使えるようになる条件（ごほうび）は `app.services.profile` の `ACCESSORY_RULES` に置く。リボンは最初から、メガネは単語帳の単語数 30、ヘッドホン・ベレー帽・マフラー・王冠は覚えた数 50・100・200・500（オーナーが決めた）
+- 条件は、そのときの数（`stats` と同じ数え方）で判定する。新しい記録は足さない。保存したあとで覚えた数が条件を下回ったら、`avatar.accessory` は null で返す（保存した値は残すので、数が戻れば、また付いて見える）
 
 ### 3.7 字幕のカタカナの読みAPI（FR-010、issue #49）
 
@@ -891,8 +917,8 @@ Response:
 | `app.services.inflection` | 変化形（`failed`、`friends`）の元の形の候補を作り、英和辞書で引き直す。「〜する」を「〜した」にする（issue #43） |
 | `app.services.auth` | Neon Auth の JWT の確認（EdDSA、`iss` / `aud`、期限、JWKS のキャッシュ）と、`sub` での `users` のひもづけ |
 | `app.services.sources` | ソースの一覧と取得（持ち主の分だけ。他人の分は無いときと同じ扱い） |
-| `app.api.profile` | プロフィールのエンドポイント。表示名の取得・保存と、学習の記録（issue #76） |
-| `app.services.profile` | 表示名の確かめと保存、単語帳から学習の記録（数と週ごとの数）を数える（issue #76） |
+| `app.api.profile` | プロフィールのエンドポイント。表示名の取得・保存と、学習の記録（issue #76）。アイコンの保存（issue #80） |
+| `app.services.profile` | 表示名の確かめと保存、単語帳から学習の記録（数と週ごとの数）を数える（issue #76）。アイコンの動物と小物の一覧、小物の条件、確かめと保存（issue #80） |
 | `app.services.vocabulary` | 単語帳の保存（単語の整形、出典の確認、二重保存の判定）・一覧・削除と、復習の答えの記録（`record_review`）。commit はせず、入口の `app.api.vocabulary` が確定する |
 | `app.services.katakana` | 字幕の行のカタカナの読みを AI に頼んで保存する。AI への指示、答えと本文の突き合わせ、読みの整え方（issue #49） |
 | `app.services.translation` | 字幕の行の日本語訳を AI に頼んで保存する。AI への指示（前後の文脈つき）、訳の整え方（issue #52） |
@@ -926,9 +952,12 @@ Response:
 | `lib/auth/server`、`lib/auth/client` | Neon Auth のサーバー側とブラウザ側の設定。`getAccessToken` が API に渡す JWT を返す |
 | `app/vocabulary/page` | 単語帳画面。`VocabularyList` を置く |
 | `app/profile/page`、`components/ProfileView` | プロフィール画面。表示名の欄（「名前を変える」で入力欄に変わる）と、学習の記録（4 つの数、単語帳の中身の帯、週ごとの棒グラフと折れ線グラフ）（issue #76） |
-| `components/ProfileProvider` | 表示名を画面をまたいで 1 か所で持つ。プロフィール画面で保存したら、メニューの名前もすぐに変わる（issue #76） |
+| `components/ProfileProvider` | 表示名とアイコンを画面をまたいで 1 か所で持つ。プロフィール画面で保存したら、メニューの名前と丸もすぐに変わる（issue #76、#80） |
+| `components/Avatar` | プロフィールのアイコン。動物の絵（SVG、アプリに同梱）に小物を別の層で重ねる。メガネは動物ごとの目の位置に合わせる。動物を選んでいなければ頭文字の丸、名前も無ければ人の形（issue #80） |
+| `components/AvatarDialog` | アイコンを選ぶ小さな窓。上に組み合わせの見本、「動物」「小物」のタブ、まだ使えない小物は薄く鍵と条件を出して押せない。「これにする」で保存し、「やめる」「×」・Esc では変えない（issue #80） |
+| `lib/avatar` | 選べる動物と小物の名前と呼び方、条件の短い文（issue #80） |
 | `lib/profile` | 表示名の確かめ（バックエンドと同じ決まりと文言）、頭文字、日付の短い形（issue #76） |
-| `components/AppShell` | 全画面の骨組み。左のメニュー（トップ・単語帳・復習、保存済みの単語数、表示名とメールアドレスのプロフィールへの入口とログアウト、開け閉めと状態の記憶）と、右の中身。ログインしていない間は、マークとアプリ名だけのヘッダー（issue #48、#62、#76） |
+| `components/AppShell` | 全画面の骨組み。左のメニュー（トップ・単語帳・復習、保存済みの単語数、アイコン・表示名・メールアドレスのプロフィールへの入口とログアウト、開け閉めと状態の記憶）と、右の中身。ログインしていない間は、マークとアプリ名だけのヘッダー（issue #48、#62、#76） |
 | `components/AppMark` | アプリのマーク（ヘッドホンをしたクマ）。ヘッダーとメニューに出す。`app/icon.svg` と同じ絵で、ずれないことをテストで確かめる（issue #62） |
 | `components/VocabularyProvider` | 単語帳の一覧を画面をまたいで 1 か所で持ち、保存・削除のあとに取り直す。メニューの件数、学習画面の「保存済み」、単語帳画面、復習画面が同じ一覧を見る |
 | `components/VocabularyList` | 単語帳の一覧、出典の学習画面を開く、削除 |
@@ -960,7 +989,7 @@ Response:
 横の空白が多い点と、ヘッダーのメニューがわかりづらい点を直すため、オーナーがモックで選んだ形（左のメニューと広い中身）にする。
 
 - ログインしていれば、左にメニュー、右に各画面の中身を置く。ログイン・登録の画面と、ログインしていない間は、マークとアプリ名だけのヘッダーにする
-- **開いた状態（幅 272px）**: 上にマーク（クマ、5.5「アプリのアイコン」）とアプリ名と、その右に控えめな「畳む」アイコン（枠や影なし、灰色）。メニューは「トップ（字幕を取り込む）」「単語帳（保存した単語）」「復習（カードで覚える）」をアイコン付きで並べ、今いる画面を青く塗る（`aria-current="page"`）。単語帳には件数のバッジ。下に、頭文字の丸と表示名とメールアドレス（押すとプロフィールを開く。右に「›」。issue #76）とログアウト。表示名がまだ無ければ、人の形の印と「名前を決める」を出す
+- **開いた状態（幅 272px）**: 上にマーク（クマ、5.5「アプリのアイコン」）とアプリ名と、その右に控えめな「畳む」アイコン（枠や影なし、灰色）。メニューは「トップ（字幕を取り込む）」「単語帳（保存した単語）」「復習（カードで覚える）」をアイコン付きで並べ、今いる画面を青く塗る（`aria-current="page"`）。単語帳には件数のバッジ。下に、アイコン（選んだ動物と小物。選んでいなければ頭文字の丸。issue #80）と表示名とメールアドレス（押すとプロフィールを開く。右に「›」。issue #76）とログアウト。表示名がまだ無ければ、人の形の印と「名前を決める」を出す
 - **畳んだ状態（幅 76px）**: アイコンと短い名前だけ。下のプロフィールへの入口は頭文字の丸だけにする。左上はアプリのマーク（クマ。地の色は付けない。issue #62 で緑の地の「英」から変えた）で、マウスを乗せる（キーボードで移る）と同じ場所が「開く」アイコンに変わり、押すと開く（マークと開くボタンを縦に並べないのはオーナーの判断）
 - 開け閉めはブラウザ（`localStorage`）に覚えさせる。学習画面とほかの画面で分けて覚え、何も覚えていなければ学習画面だけ畳む（学習画面は動画と字幕を広く使うため）。読めないときは既定の状態で動く。サーバーで作る最初の画面と食い違わないよう、覚えた状態は画面を出したあとに読む
 - メニューは画面の高さに合わせて固定し、本文だけがスクロールする
@@ -1125,9 +1154,10 @@ Response:
 - 見せ方は、オーナーがモックで決めた（名前を大きく見せ、記録は数とグラフで、統計のページのようにする）
 - 表示名: 「名前を変える」（まだ無ければ「名前を決める」）を押すと、入力欄と「保存する」「やめる」に変わる。入力欄の下に「◯ / 20」を出し、20 を超えたら赤くする。送る前に空・長すぎる・制御文字を確かめ、だめなら送らずに理由を出す（文言はバックエンドと同じ）。保存したら「保存しました」を出し、メニューの名前も変える
 - 4 つの数（単語帳の単語・復習した単語・覚えた・まだ）は、横 1 列か、狭いときは 2 枚ずつ 2 段に並べる（3 枚と 1 枚に分かれないように、中身の幅で切り替える）。0 のときも案内の文は足さない（オーナーの判断）
-- 単語帳の中身の帯: 覚えた（緑 #3f9e00）・まだ（橙 #f59a00）・まだ答えていない（灰）の割合。上の「覚えた」「まだ」の数も同じ色にする。重く見えない明るさにした（どちらもオーナーの判断）。この明るさでは、色の見え方によって緑と橙が近く見えるので、帯の切れ目（2px）と、数を書いた凡例でも見分けられるようにする凡例に数も書く。単語が 0 なら、灰色の帯に「単語を保存すると、ここに割合が出ます。」
+- 単語帳の中身の帯: 覚えた（緑 #3f9e00）・まだ（橙 #f59a00）・まだ答えていない（灰）の割合。上の「覚えた」「まだ」の数も同じ色にする。重く見えない明るさにした（どちらもオーナーの判断）。この明るさでは、色の見え方によって緑と橙が近く見えるので、帯の切れ目（2px）と、数を書いた凡例でも見分けられるようにする。凡例に数も書く。単語が 0 なら、灰色の帯に「単語を保存すると、ここに割合が出ます。」
 - 週ごとのグラフ: 最近 8 週。横軸は週（月曜日の日付）、縦軸は語数で、一番上の目盛りに「語」を付ける。目盛りは 0 から 3 つに分けた、きりのよい数にする。棒や点にマウスを乗せると、その週の数を出す。読み上げ用に、同じ数を見えない表でも出す。グラフの下に操作や数え方の説明文は置かない（オーナーの判断）
 - 0 件でも、数は 0、グラフは 0 の線で出し、形を崩さない
+- アイコン（issue #80）: 名前のカードの丸は、選んだ動物と小物で出す。「アイコンを変える」で小さな窓を開く。窓は、上に今の組み合わせの見本（「ネコ・メガネ にする」）、「動物」と「小物」のタブ、一覧、「やめる」「これにする」。動物の一覧の最初は「頭文字」（名前が無ければ「なし」）で、選んでいない状態に戻せる。小物の一覧は、今選んでいる動物にかぶせて見せる。まだ使えない小物は薄くして押せないようにし、鍵の印と条件（「覚えた 50 語」など）を出す。タブを切り替えても窓の高さは変えない。アイコン選びはプロフィールの主役ではないので、画面に欄を広げず、窓で開く（オーナーがモックで選んだ）
 
 ### 5.2 画面と機能の対応
 
@@ -1201,6 +1231,7 @@ Response:
 - 字幕ファイル: 拡張子および内容が `.srt` / `.vtt` であること。最大 2MB
 - 単語: 最大長 200 文字。空文字は不可
 - 表示名: 前後の空白を除いて 1〜20 文字。制御文字は不可（FR-013）
+- アイコン: 用意した動物・小物の名前だけ。小物は条件に届いたものだけ（FR-013、issue #80）
 - パスパラメータの UUID 形式チェック
 
 ### 6.3 CORS設定
@@ -1455,6 +1486,9 @@ PBL-individual/
 │       │   ├── AuthForm.tsx
 │       │   ├── VocabularyProvider.tsx
 │       │   ├── ProfileProvider.tsx
+│       │   ├── Avatar.tsx
+│       │   ├── Avatar.test.tsx
+│       │   ├── AvatarDialog.tsx
 │       │   ├── ProfileView.tsx
 │       │   ├── ProfileView.test.tsx
 │       │   ├── VocabularyList.tsx
@@ -1482,6 +1516,7 @@ PBL-individual/
 │           ├── katakana.test.ts
 │           ├── profile.ts
 │           ├── profile.test.ts
+│           ├── avatar.ts
 │           └── review.ts
 └── backend/
     ├── Dockerfile
@@ -1500,7 +1535,8 @@ PBL-individual/
     │       ├── 0005_vocabulary_review_add_review_columns.py
     │       ├── 0006_katakana_add_cue_katakana_and_ai_usage.py
     │       ├── 0007_translation_add_cue_translations.py
-    │       └── 0008_profile_add_display_name.py
+    │       ├── 0008_profile_add_display_name.py
+    │       └── 0009_avatar_add_avatar_columns.py
     ├── app/
     │   ├── __init__.py
     │   ├── main.py
@@ -1842,3 +1878,4 @@ E2E_USER_EMAIL=... E2E_USER_PASSWORD=... npx playwright test
 | 0.31 | 2026-12-06 | Griff | E2E（issue #40）を追加。16.5、ディレクトリ構成を追記。E2E で取り込んだ字幕を片付けるため、`DELETE /api/sources/{source_id}`（3 章、3.4）を追加 |
 | 0.32 | 2026-12-07 | Griff | ログインの確認が終わったときに、各画面の中身が作り直されて取り込みの結果などが消える不具合を直した（issue #72）。5.1「全画面の骨組み」に、中身を同じ入れ物に置くことを追記 |
 | 0.33 | 2026-12-08 | Griff | プロフィール（FR-013）を追加（issue #76）。`users.display_name`（2 章、マイグレーション 0008）、3.6.1、API の表、モジュール、全画面の骨組みとプロフィール画面（5.1）、画面と機能の対応（5.2）、入力の確かめ（6.2）、CORS の `PUT`（6.3）、ディレクトリ構成を更新 |
+| 0.34 | 2026-12-08 | Griff | プロフィールのアイコン（動物と小物、ごほうびの条件）を追加（issue #80）。`users.avatar_animal` / `avatar_accessory`（2 章、マイグレーション 0009）、3.6.1（`avatar`、`accessories`、`PUT /api/profile/avatar`）、API の表、モジュール、プロフィール画面（5.1）、入力の確かめ（6.2）、ディレクトリ構成を更新。プロフィール画面の帯の説明の句点の抜けを直した |
