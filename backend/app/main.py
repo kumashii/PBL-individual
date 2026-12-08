@@ -10,6 +10,7 @@ from app.api.dictionary import router as dictionary_router
 from app.api.errors import ApiError, error_body
 from app.api.health import router as health_router
 from app.api.katakana import router as katakana_router
+from app.api.profile import router as profile_router
 from app.api.translation import router as translation_router
 from app.api.sources import router as sources_router
 from app.api.vocabulary import router as vocabulary_router
@@ -37,6 +38,7 @@ def configure_logging(level_name: str) -> None:
         "auth",
         "katakana",
         "translation",
+        "profile",
         "groq",
     ):
         named = logging.getLogger(name)
@@ -61,7 +63,7 @@ app = FastAPI(title="英語字幕学習アプリ API", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[settings.frontend_origin],
-    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     # API へは Cookie を送らず、Authorization: Bearer だけで通行証を渡す。allow_credentials は付けない（issue #37）。
     allow_headers=["Authorization", "Content-Type"],
 )
@@ -71,6 +73,7 @@ app.include_router(dictionary_router, prefix="/api")
 app.include_router(vocabulary_router, prefix="/api")
 app.include_router(katakana_router, prefix="/api")
 app.include_router(translation_router, prefix="/api")
+app.include_router(profile_router, prefix="/api")
 
 
 @app.exception_handler(ApiError)

@@ -290,3 +290,44 @@ export async function generateTranslations(sourceId: string, cueIds: string[]): 
   });
   return body.items;
 }
+
+// プロフィール（issue #76）
+
+export type ProfileWeek = {
+  /** その週の月曜日（日本時間、YYYY-MM-DD）。 */
+  week_start: string;
+  /** その週に新しく保存した単語の数。 */
+  saved: number;
+  /** その週の終わりに単語帳にあった単語の数。 */
+  total: number;
+};
+
+export type ProfileStats = {
+  vocabulary_count: number;
+  /** 復習で一度でも答えた単語の数（覚えた + まだ）。 */
+  reviewed_count: number;
+  known_count: number;
+  learning_count: number;
+  unreviewed_count: number;
+  /** 今週を含む最近 8 週。古い週から並ぶ。 */
+  weeks: ProfileWeek[];
+};
+
+export type Profile = {
+  email: string | null;
+  display_name: string | null;
+  stats: ProfileStats;
+};
+
+export function getProfile(): Promise<Profile> {
+  return request<Profile>("/api/profile");
+}
+
+/** 表示名を保存する。空・長すぎる名前は INVALID_REQUEST（400）で、message に理由が入る。 */
+export function updateDisplayName(displayName: string): Promise<Profile> {
+  return request<Profile>("/api/profile", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ display_name: displayName }),
+  });
+}
