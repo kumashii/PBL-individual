@@ -1926,7 +1926,7 @@ a.button-secondary {
 }
 
 .profile-tile-value.is-orange {
-  color: #8a4b00;
+  color: #d97a00;
 }
 
 .profile-tile-unit {
@@ -1991,15 +1991,16 @@ a.button-secondary {
   border-radius: 3px;
 }
 
-/* 覚えた（緑）とまだ（橙）は、色の見え方が違っても明るさで見分けられる組み合わせにした。 */
+/* 覚えた（緑）とまだ（橙）は、色の見え方が違っても明るさで見分けられる組み合わせにした。
+   上の数の色と同じにする（帯と数で色が違うと、同じものに見えないため）。橙は白地の大きな数字でも読める濃さにした。 */
 .is-known.profile-swatch,
 .profile-bar-part.is-known {
-  background: #3a8500;
+  background: #2f6b00;
 }
 
 .is-learning.profile-swatch,
 .profile-bar-part.is-learning {
-  background: #f0a030;
+  background: #d97a00;
 }
 
 .is-unreviewed.profile-swatch,
