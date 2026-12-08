@@ -722,3 +722,24 @@
   `npx tsc --noEmit` と `npx vitest run`（`48 passed`。`AppShell.test.tsx` に 4 件追加。ログインの確認が後から終わっても・ログアウトしても中身の状態が残ること、メニューが無いときの入れ物の形、ログイン画面ではメニューを出さないこと）が通ることを確認した。直す前のコードでは 4 件とも失敗した。手元のログイン画面を、直す前と後で PC とスマホの幅で撮り、画像が完全に同じであることを確かめた。取り込み直後に帯が残ることの画面での確認は、stg に入ったあとに行う。詳細は [`docs/verification-log.md`](./verification-log.md) の「取り込んだ直後に成功の帯が消える不具合（issue #72）」を参照。
 - **つまずいたこと**:
   なし。
+
+## プロフィール画面で、表示名と学習の記録を見られるようにする（PR #77）
+
+- **日付**: 2026-12-08
+- **issue**: [#76](https://github.com/kumashii/PBL-individual/issues/76)
+- **プルリクエスト**: [#77](https://github.com/kumashii/PBL-individual/pull/77)
+- **何をしたか**:
+  プロフィール画面（`/profile`）を作った（FR-013）。`users` に表示名の列 `display_name`（20 文字まで）を足し（マイグレーション 0008）、`GET` / `PUT /api/profile` で、ログイン中の本人の表示名を読み書きできるようにした。前後の空白を除いて 1〜20 文字で、空・長すぎる・改行入りの名前は理由を返して保存しない。画面でも送る前に同じ決まりで確かめ、同じ言葉を出す。学習の記録は、今ある単語帳の行（保存した日時と復習の最後の答え）から数える。単語帳の単語数、復習した単語数（一度でも答えた数）、覚えた・まだの数、単語帳の中身の割合の帯、最近 8 週の保存数の棒グラフと、単語帳の単語数の折れ線グラフを出す。週は日本時間の月曜日から数える。新しい記録の表は足していない。プロフィールへは、左のメニューの一番下（頭文字の丸、表示名、メールアドレス、「›」）から入る。見せ方は、オーナーがモックで決めた（メニューの項目には並べない、名前を大きく見せる形、グラフを足して統計のページのようにする、軸の書き方）。要件定義書（0.13）・設計書（0.33）・README を更新した。
+- **追加したファイル**:
+  - `backend/alembic/versions/0008_profile_add_display_name.py`、`backend/app/api/profile.py`、`backend/app/services/profile.py`、`backend/tests/test_profile.py`
+  - `frontend/src/app/profile/page.tsx`、`frontend/src/components/ProfileView.tsx`、`frontend/src/components/ProfileView.test.tsx`、`frontend/src/components/ProfileProvider.tsx`、`frontend/src/lib/profile.ts`、`frontend/src/lib/profile.test.ts`
+- **変更したファイル**:
+  - `backend/app/main.py`、`backend/app/models.py`、`backend/app/schemas.py`
+  - `frontend/src/app/layout.tsx`、`frontend/src/app/globals.css`、`frontend/src/components/AppShell.tsx`、`frontend/src/components/AppShell.test.tsx`、`frontend/src/components/AppMark.test.tsx`、`frontend/src/lib/api.ts`
+  - `README.md`、`docs/requirements.md`、`docs/design.md`、`docs/verification-log.md`、`docs/What_I_did.md`
+- **なぜ**:
+  issue #76。自分の名前を決められるようにし、これまでにどれだけ復習したかを見て、続ける励みにするため。
+- **どう確かめたか**:
+  `docker compose exec backend pytest`（`406 passed, 1 warning`。`test_profile.py` に 20 件追加。0 件でも 8 週ぶんを返すこと、覚えた・まだ・まだ答えていないの数、他人の単語を数えないこと、通行証なし・改ざんは 401、名前の保存と読み直し、20 文字は通り 21 文字・空・空白だけ・改行入り・知らない項目は 400、他人の名前を変えないこと、ログインしても表示名を上書きしないこと、日曜の深夜と月曜の 0 時台が日本時間で別の週になること、8 週より前の単語も合計に入ること）が通ることを確認した。文字数の確かめと、本人の分だけに絞る条件をそれぞれわざと外すと、テストが失敗することも確かめた。フロントエンドは `npx tsc --noEmit`、`npx vitest run`（`63 passed`。15 件追加）、CI と同じダミーの値での `next build` が通った。手元の画面で、単語が 0 件でも数とグラフが崩れないこと、21 文字の名前で「名前は 20 文字以内にしてください。」と「21 / 20」が出て送られないことを確かめた（手元のアカウントの名前は保存していない）。詳細は [`docs/verification-log.md`](./verification-log.md) の「プロフィール画面（issue #76）」を参照。
+- **つまずいたこと**:
+  幅の狭い画面で、4 つの数のカードが 3 枚と 1 枚に分かれ、1 枚だけ浮いて見えた。横 1 列か 2 枚ずつ 2 段にし、切り替えは画面の幅ではなく中身の幅で決めるようにした（メニューの開け閉めで中身の幅が変わるため）。

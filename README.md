@@ -164,6 +164,20 @@ curl -fsS -X POST http://localhost:8000/api/vocabulary/{item_id}/review \
 
 新しく保存すると HTTP 201、同じ字幕行の同じ単語がもうあるときは HTTP 200 で、すでにある 1 件を返します（二重には保存しません）。英字でない単語は HTTP 400 `INVALID_REQUEST`、存在しない ID の削除は HTTP 404 `NOT_FOUND` です。
 
+プロフィール（API。issue #76）:
+
+```bash
+# 表示名と学習の記録（単語帳の数、復習した数、最近 8 週の保存数）
+curl -fsS http://localhost:8000/api/profile
+
+# 表示名を保存する（前後の空白を除いて 1〜20 文字）
+curl -fsS -X PUT http://localhost:8000/api/profile \
+  -H 'Content-Type: application/json' \
+  -d '{"display_name":"山田 太郎"}'
+```
+
+画面では、左のメニューの一番下（名前とメールアドレスの所）を押すと、プロフィール（`/profile`）が開きます。空の名前や 20 文字を超える名前は HTTP 400 `INVALID_REQUEST` で、`message` に理由が入ります。
+
 取り込みに成功すると HTTP 201 で、保存したソースと `cue_count`（保存した字幕の行数）を返します。字幕が取れない動画は HTTP 422 `YOUTUBE_TRANSCRIPT_UNAVAILABLE`、対応していない形式は HTTP 400 `UNSUPPORTED_SUBTITLE_FORMAT`、2MB を超えるファイルは HTTP 413 `FILE_TOO_LARGE` です。YouTube の字幕取得は非公式のライブラリを使うため、取れないときは字幕ファイルを使ってください。何度も続けて取得すると、YouTube に一時的に止められることがあります。
 
 YouTube は、クラウドのサーバー（stg の Render など）からの字幕の取得を断ります。そのため、YouTube に断られたときだけ、外部サービス [Supadata](https://supadata.ai/) に字幕を取ってもらいます（issue #54）。手元では YouTube から直接取れるので、Supadata は使いません。
