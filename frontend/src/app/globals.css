@@ -1935,17 +1935,10 @@ a.button-secondary {
   color: var(--color-text);
 }
 
-.profile-empty,
 .profile-note {
   margin: 0;
   font-size: 0.85rem;
   color: #5f5f5f;
-}
-
-.profile-empty a {
-  margin-left: 8px;
-  font-weight: 800;
-  color: #1480b3;
 }
 
 .profile-breakdown {

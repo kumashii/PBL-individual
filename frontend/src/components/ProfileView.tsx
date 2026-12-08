@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useId, useState, type FormEvent } from "react";
 
 import { useProfile } from "@/components/ProfileProvider";
@@ -179,11 +178,6 @@ function StudyRecord({ profile }: { profile: Profile }) {
         <Tile label="覚えた" value={stats.known_count} tone="green" />
         <Tile label="まだ" value={stats.learning_count} tone="orange" />
       </div>
-      {stats.reviewed_count === 0 ? (
-        <p className="profile-empty">
-          復習で「覚えた」「まだ」と答えると、ここに数が出ます。<Link href="/review">復習へ</Link>
-        </p>
-      ) : null}
       <BreakdownBar
         known={stats.known_count}
         learning={stats.learning_count}

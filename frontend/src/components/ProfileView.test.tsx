@@ -53,14 +53,13 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("プロフィール画面（issue #76）", () => {
-  it("単語も名前もまだ無くても、0 と案内を出して崩れない", async () => {
+  it("単語も名前もまだ無くても、0 を出して崩れない", async () => {
     api.getProfile.mockResolvedValue(makeProfile());
     render(<ProfileView />);
 
     expect(await screen.findByText("まだ決めていません")).toBeTruthy();
     expect(screen.getByText("復習した単語").parentElement?.textContent).toBe("復習した単語0語");
     expect(screen.getByText("単語を保存すると、ここに割合が出ます。")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "復習へ" }).getAttribute("href")).toBe("/review");
   });
 
   it("復習した単語の数と内訳を出す", async () => {
@@ -82,7 +81,6 @@ describe("プロフィール画面（issue #76）", () => {
     expect(await screen.findByText("山田")).toBeTruthy();
     expect(screen.getByText("復習した単語").parentElement?.textContent).toBe("復習した単語42語");
     expect(screen.getByRole("img", { name: "覚えた 30 語、まだ 12 語、まだ答えていない 16 語" })).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "復習へ" })).toBeNull();
   });
 
   it("空の名前は送らずに理由を出す", async () => {
