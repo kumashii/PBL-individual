@@ -5,6 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import User, VocabularyItem
@@ -215,3 +216,139 @@ def test_words_older_than_shown_weeks_count_in_total(db_session: Session, user: 
 @pytest.mark.parametrize("value", ["山田", "  Taro  ", "a" * 20])
 def test_normalize_display_name_accepts(value: str) -> None:
     assert profile.normalize_display_name(value) == value.strip()
+
+
+# PUT /api/profile/avatar（issue #80）
+
+
+def _add_known_words(db_session: Session, user: User, count: int) -> None:
+    for index in range(count):
+        _add_item(db_session, user, f"word{index}", status="known")
+
+
+def test_get_profile_without_avatar(client: TestClient) -> None:
+    body = client.get("/api/profile").json()
+
+    assert body["avatar"] == {"animal": None, "accessory": None}
+    accessories = {item["key"]: item for item in body["accessories"]}
+    assert list(accessories) == ["ribbon", "glasses", "headphones", "beret", "scarf", "crown"]
+    assert accessories["ribbon"] == {"key": "ribbon", "unlocked": True, "requirement_kind": None, "requirement_count": 0}
+    assert accessories["glasses"]["unlocked"] is False
+    assert accessories["glasses"]["requirement_kind"] == "vocabulary"
+    assert accessories["crown"]["requirement_count"] == 500
+
+
+def test_update_avatar_saves_animal_and_accessory(client: TestClient, db_session: Session, user: User) -> None:
+    response = client.put("/api/profile/avatar", json={"animal": "cat", "accessory": "ribbon"})
+
+    assert response.status_code == 200
+    assert response.json()["avatar"] == {"animal": "cat", "accessory": "ribbon"}
+    db_session.refresh(user)
+    assert (user.avatar_animal, user.avatar_accessory) == ("cat", "ribbon")
+    # 読み直しても残っている。
+    assert client.get("/api/profile").json()["avatar"] == {"animal": "cat", "accessory": "ribbon"}
+
+
+def test_update_avatar_can_reset_to_initial(client: TestClient, db_session: Session, user: User) -> None:
+    client.put("/api/profile/avatar", json={"animal": "cat", "accessory": "ribbon"})
+
+    response = client.put("/api/profile/avatar", json={"animal": None, "accessory": None})
+
+    assert response.status_code == 200
+    assert response.json()["avatar"] == {"animal": None, "accessory": None}
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ({"animal": "dragon", "accessory": None}, "用意していない動物です。"),
+        ({"animal": "cat", "accessory": "cape"}, "用意していない小物です。"),
+        ({"animal": "cat", "accessory": "crown"}, "この小物はまだ使えません。"),
+    ],
+)
+def test_update_avatar_rejects_invalid_values(
+    client: TestClient, db_session: Session, user: User, body: dict[str, object], message: str
+) -> None:
+    response = client.put("/api/profile/avatar", json=body)
+
+    assert response.status_code == 400
+    assert response.json()["error"] == {"code": "INVALID_REQUEST", "message": message, "details": {}}
+    db_session.refresh(user)
+    assert user.avatar_animal is None and user.avatar_accessory is None
+
+
+def test_update_avatar_rejects_unknown_field(client: TestClient) -> None:
+    response = client.put("/api/profile/avatar", json={"animal": "cat", "accessory": None, "color": "red"})
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "INVALID_REQUEST"
+
+
+def test_update_avatar_requires_both_fields(client: TestClient, db_session: Session, user: User) -> None:
+    client.put("/api/profile/avatar", json={"animal": "cat", "accessory": "ribbon"})
+
+    # 小物を送らないと、保存済みの小物を黙って消さずに断る。
+    response = client.put("/api/profile/avatar", json={"animal": "dog"})
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "INVALID_REQUEST"
+    db_session.refresh(user)
+    assert (user.avatar_animal, user.avatar_accessory) == ("cat", "ribbon")
+
+
+def test_glasses_unlock_at_thirty_words(client: TestClient, db_session: Session, user: User) -> None:
+    for index in range(29):
+        _add_item(db_session, user, f"word{index}")
+    response = client.put("/api/profile/avatar", json={"animal": "owl", "accessory": "glasses"})
+    assert response.status_code == 400
+
+    _add_item(db_session, user, "word29")
+    response = client.put("/api/profile/avatar", json={"animal": "owl", "accessory": "glasses"})
+
+    assert response.status_code == 200
+    assert response.json()["avatar"] == {"animal": "owl", "accessory": "glasses"}
+
+
+def test_update_avatar_unlocks_accessory_by_known_words(client: TestClient, db_session: Session, user: User) -> None:
+    _add_known_words(db_session, user, 49)
+    assert client.put("/api/profile/avatar", json={"animal": "bear", "accessory": "headphones"}).status_code == 400
+
+    _add_item(db_session, user, "word49", status="known")
+    response = client.put("/api/profile/avatar", json={"animal": "bear", "accessory": "headphones"})
+
+    assert response.status_code == 200
+    assert response.json()["avatar"]["accessory"] == "headphones"
+    unlocked = {item["key"]: item["unlocked"] for item in response.json()["accessories"]}
+    assert unlocked["headphones"] is True and unlocked["beret"] is False
+
+
+def test_accessory_is_hidden_when_condition_is_no_longer_met(
+    client: TestClient, db_session: Session, user: User
+) -> None:
+    _add_known_words(db_session, user, 50)
+    client.put("/api/profile/avatar", json={"animal": "bear", "accessory": "headphones"})
+
+    # 復習で「まだ」と答え直して、覚えた数が 50 を下回る。
+    item = db_session.scalars(select(VocabularyItem).where(VocabularyItem.user_id == user.id)).first()
+    item.review_status = "learning"
+    db_session.commit()
+
+    body = client.get("/api/profile").json()
+    assert body["avatar"] == {"animal": "bear", "accessory": None}
+
+
+def test_update_avatar_changes_only_own_avatar(
+    client: TestClient, db_session: Session, user: User, other_user: User
+) -> None:
+    client.put("/api/profile/avatar", json={"animal": "cat", "accessory": None})
+
+    db_session.refresh(other_user)
+    assert other_user.avatar_animal is None
+    other_body = client.get("/api/profile", headers=auth_header(make_token(USER_B_SUB))).json()
+    assert other_body["avatar"] == {"animal": None, "accessory": None}
+
+
+def test_update_avatar_requires_login(anon_client: TestClient) -> None:
+    response = anon_client.put("/api/profile/avatar", json={"animal": "cat", "accessory": None})
+
+    assert response.status_code == 401

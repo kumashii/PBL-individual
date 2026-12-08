@@ -284,22 +284,35 @@ body {
   border-color: #84d8ff;
 }
 
-.sidebar-avatar {
-  flex: 0 0 36px;
-  width: 36px;
-  height: 36px;
+/* プロフィールのアイコン（issue #80）。動物の絵の上に、小物を同じ大きさの層で重ねる。 */
+.avatar {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  border-radius: 50%;
+}
+
+.avatar svg {
+  display: block;
+}
+
+.avatar-initial {
+  width: 100%;
+  height: 100%;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
   font-weight: 900;
+  line-height: 1;
   color: #ffffff;
   background: var(--color-blue);
 }
 
-.sidebar-avatar.is-empty {
-  color: #5f5f5f;
-  background: var(--color-border);
+.avatar-accessory {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
 }
 
 .sidebar-me-text {
@@ -1758,21 +1771,12 @@ a.button-secondary {
 
 .profile-avatar {
   flex: 0 0 80px;
-  width: 80px;
-  height: 80px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 2.1rem;
-  font-weight: 900;
-  color: #1480b3;
-  background: var(--color-blue-soft);
 }
 
-.profile-avatar.is-empty {
-  color: #5f5f5f;
-  background: var(--color-border);
+.profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
 }
 
 .profile-name-block {
@@ -2097,4 +2101,164 @@ a.button-secondary {
   background: #3c3c3c;
   border-radius: 8px;
   pointer-events: none;
+}
+
+/* ---- アイコンを選ぶ小さな窓（issue #80） ---- */
+
+.avatar-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(40, 40, 40, 0.45);
+}
+
+.avatar-dialog {
+  width: 560px;
+  max-width: 100%;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  background: #ffffff;
+  border-radius: 20px;
+}
+
+.avatar-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.avatar-dialog-head h3 {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 900;
+}
+
+.avatar-dialog-close {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #4b4b4b;
+  background: #f1f1f1;
+  border: none;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.avatar-dialog-preview {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px;
+  font-weight: 800;
+  background: #f7f7f7;
+  border-radius: 14px;
+}
+
+.avatar-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: #f1f1f1;
+  border-radius: 12px;
+}
+
+.avatar-tab {
+  flex: 1 1 0;
+  min-height: 44px;
+  padding: 8px;
+  font: inherit;
+  font-weight: 800;
+  color: #5f5f5f;
+  background: transparent;
+  border: none;
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+.avatar-tab[aria-selected="true"] {
+  color: #1480b3;
+  background: #ffffff;
+}
+
+/* タブを切り替えても窓の高さが変わらないように、動物の一覧が入る高さを取っておく。 */
+.avatar-panel {
+  min-height: 300px;
+}
+
+.avatar-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.avatar-grid.is-accessories {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.avatar-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 2px;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #4b4b4b;
+  background: none;
+  border: 3px solid transparent;
+  border-radius: 14px;
+  cursor: pointer;
+}
+
+.avatar-option:hover:not(:disabled) {
+  background: #f1f1f1;
+}
+
+.avatar-option[aria-pressed="true"] {
+  border-color: var(--color-blue);
+}
+
+.avatar-option:disabled {
+  cursor: not-allowed;
+}
+
+.avatar-option:disabled .avatar {
+  opacity: 0.35;
+}
+
+.avatar-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.7rem;
+  color: #5f5f5f;
+}
+
+.avatar-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+@media (max-width: 520px) {
+  .avatar-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .avatar-grid.is-accessories {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }

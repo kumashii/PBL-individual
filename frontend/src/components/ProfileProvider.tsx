@@ -2,25 +2,32 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { getProfile } from "@/lib/api";
+import { getProfile, type Avatar } from "@/lib/api";
 import { authClient } from "@/lib/auth/client";
 
 type ProfileState = {
   /** 本人が決めた表示名。まだ決めていなければ null。 */
   displayName: string | null;
+  /** プロフィールのアイコン（issue #80）。 */
+  avatar: Avatar;
   loading: boolean;
   /** プロフィール画面で保存したあとに呼び、メニューの名前をすぐに変える。 */
   setDisplayName: (name: string | null) => void;
+  /** プロフィール画面でアイコンを保存したあとに呼び、メニューの丸をすぐに変える。 */
+  setAvatar: (avatar: Avatar) => void;
 };
+
+const NO_AVATAR: Avatar = { animal: null, accessory: null };
 
 const ProfileContext = createContext<ProfileState | null>(null);
 
 /**
- * 表示名を、画面をまたいで 1 か所で持つ（issue #76）。
- * メニューの一番下に名前を出すので、プロフィール画面で保存したら、移らなくてもメニューの名前が変わるようにする。
+ * 表示名とアイコンを、画面をまたいで 1 か所で持つ（issue #76、#80）。
+ * メニューの一番下に名前とアイコンを出すので、プロフィール画面で保存したら、移らなくてもメニューが変わるようにする。
  */
 export function ProfileProvider({ children }: { children: ReactNode }) {
   const [displayName, setDisplayName] = useState<string | null>(null);
+  const [avatar, setAvatar] = useState<Avatar>(NO_AVATAR);
   const [loading, setLoading] = useState(true);
   const session = authClient.useSession();
   const userId = session.data?.user.id ?? null;
@@ -28,14 +35,18 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   const load = useCallback(async () => {
     if (userId === null) {
       setDisplayName(null);
+      setAvatar(NO_AVATAR);
       setLoading(false);
       return;
     }
     try {
-      setDisplayName((await getProfile()).display_name);
+      const profile = await getProfile();
+      setDisplayName(profile.display_name);
+      setAvatar(profile.avatar);
     } catch {
       // 読めなくても、メニューはメールアドレスで出せる。エラーはプロフィール画面で伝える。
       setDisplayName(null);
+      setAvatar(NO_AVATAR);
     } finally {
       setLoading(false);
     }
@@ -48,7 +59,10 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     void load();
   }, [load, session.isPending]);
 
-  const value = useMemo(() => ({ displayName, loading, setDisplayName }), [displayName, loading]);
+  const value = useMemo(
+    () => ({ displayName, avatar, loading, setDisplayName, setAvatar }),
+    [displayName, avatar, loading],
+  );
   return <ProfileContext.Provider value={value}>{children}</ProfileContext.Provider>;
 }
 

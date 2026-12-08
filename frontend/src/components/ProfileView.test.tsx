@@ -1,23 +1,32 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ProfileView, niceTop } from "@/components/ProfileView";
-import type { Profile } from "@/lib/api";
+import { ApiError, type Profile } from "@/lib/api";
 
 const api = vi.hoisted(() => ({
   getProfile: vi.fn(),
   updateDisplayName: vi.fn(),
+  updateAvatar: vi.fn(),
   setDisplayName: vi.fn(),
+  setAvatar: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
   getProfile: api.getProfile,
   updateDisplayName: api.updateDisplayName,
+  updateAvatar: api.updateAvatar,
 }));
 
 vi.mock("@/components/ProfileProvider", () => ({
-  useProfile: () => ({ displayName: null, loading: false, setDisplayName: api.setDisplayName }),
+  useProfile: () => ({
+    displayName: null,
+    avatar: { animal: null, accessory: null },
+    loading: false,
+    setDisplayName: api.setDisplayName,
+    setAvatar: api.setAvatar,
+  }),
 }));
 
 function weeks(saved: number[]) {
@@ -32,6 +41,12 @@ function makeProfile(overrides: Partial<Profile> = {}): Profile {
   return {
     email: "user@example.com",
     display_name: null,
+    avatar: { animal: null, accessory: null },
+    accessories: [
+      { key: "ribbon", unlocked: true, requirement_kind: null, requirement_count: 0 },
+      { key: "glasses", unlocked: true, requirement_kind: "vocabulary", requirement_count: 30 },
+      { key: "headphones", unlocked: false, requirement_kind: "known", requirement_count: 50 },
+    ],
     stats: {
       vocabulary_count: 0,
       reviewed_count: 0,
@@ -47,7 +62,9 @@ function makeProfile(overrides: Partial<Profile> = {}): Profile {
 beforeEach(() => {
   api.getProfile.mockReset();
   api.updateDisplayName.mockReset();
+  api.updateAvatar.mockReset();
   api.setDisplayName.mockReset();
+  api.setAvatar.mockReset();
 });
 
 afterEach(cleanup);
@@ -129,6 +146,82 @@ describe("プロフィール画面（issue #76）", () => {
     render(<ProfileView />);
 
     expect((await screen.findByRole("alert")).textContent).toContain("プロフィールを読み込めませんでした");
+  });
+});
+
+describe("アイコンを選ぶ窓（issue #80）", () => {
+  async function openDialog() {
+    api.getProfile.mockResolvedValue(makeProfile({ display_name: "taro" }));
+    render(<ProfileView />);
+    fireEvent.click(await screen.findByRole("button", { name: "アイコンを変える" }));
+    return screen.getByRole("dialog", { name: "アイコンを選ぶ" });
+  }
+
+  it("動物と小物を選んで「これにする」で保存し、メニューの丸も変える", async () => {
+    const dialog = await openDialog();
+    api.updateAvatar.mockResolvedValue(makeProfile({ display_name: "taro", avatar: { animal: "cat", accessory: "glasses" } }));
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "ネコ" }));
+    fireEvent.click(within(dialog).getByRole("tab", { name: "小物" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "メガネ" }));
+    expect(within(dialog).getByText("ネコ・メガネ にする")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "これにする" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.updateAvatar).toHaveBeenCalledWith({ animal: "cat", accessory: "glasses" });
+    expect(api.setAvatar).toHaveBeenCalledWith({ animal: "cat", accessory: "glasses" });
+  });
+
+  it("まだ使えない小物は押せず、条件を出す", async () => {
+    const dialog = await openDialog();
+
+    fireEvent.click(within(dialog).getByRole("tab", { name: "小物" }));
+    const locked = within(dialog).getByRole("button", { name: /ヘッドホン/ });
+
+    expect((locked as HTMLButtonElement).disabled).toBe(true);
+    expect(locked.textContent).toContain("覚えた 50 語");
+  });
+
+  it("「やめる」では保存しない", async () => {
+    const dialog = await openDialog();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "ネコ" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "やめる" }));
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.updateAvatar).not.toHaveBeenCalled();
+  });
+
+  it("Tab で窓の外へ出ず、最後の次は最初に、最初の前は最後に戻る", async () => {
+    const dialog = await openDialog();
+    const close = within(dialog).getByRole("button", { name: "閉じる" });
+    const confirmButton = within(dialog).getByRole("button", { name: "これにする" });
+
+    confirmButton.focus();
+    fireEvent.keyDown(confirmButton, { key: "Tab" });
+    expect(document.activeElement).toBe(close);
+
+    fireEvent.keyDown(close, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(confirmButton);
+  });
+
+  it("Esc で閉じ、保存しない", async () => {
+    const dialog = await openDialog();
+
+    fireEvent.keyDown(dialog, { key: "Escape" });
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.updateAvatar).not.toHaveBeenCalled();
+  });
+
+  it("保存を断られたら、理由を窓の中に出す", async () => {
+    const dialog = await openDialog();
+    api.updateAvatar.mockRejectedValue(new ApiError("INVALID_REQUEST", "この小物はまだ使えません。", 400));
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "これにする" }));
+
+    expect((await within(dialog).findByRole("alert")).textContent).toBe("この小物はまだ使えません。");
+    expect(screen.getByRole("dialog")).toBeTruthy();
   });
 });
 

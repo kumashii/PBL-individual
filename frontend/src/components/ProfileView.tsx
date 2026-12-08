@@ -2,9 +2,11 @@
 
 import { useEffect, useId, useState, type FormEvent } from "react";
 
+import { Avatar } from "@/components/Avatar";
+import { AvatarDialog } from "@/components/AvatarDialog";
 import { useProfile } from "@/components/ProfileProvider";
 import { ApiError, getProfile, updateDisplayName, type Profile, type ProfileWeek } from "@/lib/api";
-import { DISPLAY_NAME_MAX_LENGTH, countChars, displayNameError, initialOf, shortDate } from "@/lib/profile";
+import { DISPLAY_NAME_MAX_LENGTH, countChars, displayNameError, shortDate } from "@/lib/profile";
 
 /**
  * プロフィール画面（issue #76）。表示名を決める欄と、単語帳から数えた学習の記録（数とグラフ）を出す。
@@ -59,6 +61,7 @@ function NameCard({ profile, onSaved }: { profile: Profile; onSaved: (profile: P
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [choosingAvatar, setChoosingAvatar] = useState(false);
   const inputId = useId();
   const hintId = useId();
 
@@ -99,9 +102,13 @@ function NameCard({ profile, onSaved }: { profile: Profile; onSaved: (profile: P
 
   return (
     <div className="card profile-card">
-      <span className={`profile-avatar${name ? "" : " is-empty"}`} aria-hidden="true">
-        {name ? initialOf(name) : "?"}
-      </span>
+      <Avatar
+        animal={profile.avatar.animal}
+        accessory={profile.avatar.accessory}
+        name={name}
+        size={80}
+        className="profile-avatar"
+      />
       {editing ? (
         <form className="profile-name-form" onSubmit={save} noValidate>
           <label htmlFor={inputId} className="profile-label">
@@ -157,12 +164,27 @@ function NameCard({ profile, onSaved }: { profile: Profile; onSaved: (profile: P
               </span>
             ) : null}
           </div>
-          <button type="button" className="button-secondary profile-edit" onClick={startEditing}>
-            <PencilIcon />
-            {name ? "名前を変える" : "名前を決める"}
-          </button>
+          <div className="profile-actions">
+            <button type="button" className="button-secondary profile-edit" onClick={() => setChoosingAvatar(true)}>
+              アイコンを変える
+            </button>
+            <button type="button" className="button-secondary profile-edit" onClick={startEditing}>
+              <PencilIcon />
+              {name ? "名前を変える" : "名前を決める"}
+            </button>
+          </div>
         </>
       )}
+      {choosingAvatar ? (
+        <AvatarDialog
+          profile={profile}
+          onClose={() => setChoosingAvatar(false)}
+          onSaved={(next) => {
+            onSaved(next);
+            setChoosingAvatar(false);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

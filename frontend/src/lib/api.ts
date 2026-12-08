@@ -313,9 +313,26 @@ export type ProfileStats = {
   weeks: ProfileWeek[];
 };
 
+/** プロフィールのアイコン（issue #80）。animal が null なら、まだ選んでいない（頭文字の丸）。 */
+export type Avatar = {
+  animal: string | null;
+  /** 今つけて見せる小物。条件を下回った小物は null になる。 */
+  accessory: string | null;
+};
+
+export type Accessory = {
+  key: string;
+  unlocked: boolean;
+  /** 使えるようになる条件。vocabulary は単語帳の単語数、known は覚えた数。最初から使えるものは null。 */
+  requirement_kind: "vocabulary" | "known" | null;
+  requirement_count: number;
+};
+
 export type Profile = {
   email: string | null;
   display_name: string | null;
+  avatar: Avatar;
+  accessories: Accessory[];
   stats: ProfileStats;
 };
 
@@ -329,5 +346,14 @@ export function updateDisplayName(displayName: string): Promise<Profile> {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ display_name: displayName }),
+  });
+}
+
+/** アイコンの動物と小物を保存する。用意していない名前・まだ使えない小物は INVALID_REQUEST（400）。 */
+export function updateAvatar(avatar: Avatar): Promise<Profile> {
+  return request<Profile>("/api/profile/avatar", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(avatar),
   });
 }

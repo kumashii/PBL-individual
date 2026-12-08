@@ -108,3 +108,108 @@ def _weekly_counts(saved_dates: list[date], today: date) -> list[WeekCount]:
             )
         )
     return weeks
+
+
+# プロフィールのアイコン（issue #80）
+
+# 選べる動物。絵はフロントエンド（components/Avatar）に同梱し、ここでは名前だけを持つ。
+AVATAR_ANIMALS = (
+    "bear",
+    "cat",
+    "dog",
+    "rabbit",
+    "panda",
+    "penguin",
+    "fox",
+    "owl",
+    "frog",
+    "koala",
+    "chick",
+    "hamster",
+)
+
+
+@dataclass(frozen=True)
+class AccessoryRule:
+    key: str
+    # 使えるようになる条件。None なら最初から使える。
+    # "vocabulary" は単語帳の単語数、"known" は覚えた単語数で数える。
+    requirement_kind: str | None
+    requirement_count: int
+
+
+# 小物と、使えるようになる条件（ごほうび）。数はオーナーとモックで決めた。
+# 条件は今ある数で判定する。新しい記録を増やさないため、覚えた数が減って条件を下回ると、また使えなくなる。
+ACCESSORY_RULES = (
+    AccessoryRule("ribbon", None, 0),
+    AccessoryRule("glasses", "vocabulary", 30),
+    AccessoryRule("headphones", "known", 50),
+    AccessoryRule("beret", "known", 100),
+    AccessoryRule("scarf", "known", 200),
+    AccessoryRule("crown", "known", 500),
+)
+_RULES_BY_KEY = {rule.key: rule for rule in ACCESSORY_RULES}
+
+
+class InvalidAvatar(Exception):
+    """保存できないアイコンのとき。message は利用者向けの日本語。"""
+
+
+@dataclass(frozen=True)
+class AccessoryState:
+    key: str
+    unlocked: bool
+    requirement_kind: str | None
+    requirement_count: int
+
+
+def accessory_states(stats: ProfileStats) -> list[AccessoryState]:
+    return [
+        AccessoryState(
+            key=rule.key,
+            unlocked=_is_unlocked(rule, stats),
+            requirement_kind=rule.requirement_kind,
+            requirement_count=rule.requirement_count,
+        )
+        for rule in ACCESSORY_RULES
+    ]
+
+
+def effective_accessory(user: User, stats: ProfileStats) -> str | None:
+    """今つけて見せる小物。条件を下回った小物は、保存してあっても見せない（外れたことにする）。"""
+    rule = _RULES_BY_KEY.get(user.avatar_accessory or "")
+    if rule is None or not _is_unlocked(rule, stats):
+        return None
+    return rule.key
+
+
+def update_avatar(
+    session: Session,
+    user: User,
+    animal: str | None,
+    accessory: str | None,
+    today: date,
+) -> User:
+    """動物と小物を保存する。どちらも None なら、選んでいない（頭文字の丸）に戻す。
+
+    用意していない名前と、まだ使えない小物は InvalidAvatar。使えるかは、保存するときの今の数で確かめる。
+    """
+    if animal is not None and animal not in AVATAR_ANIMALS:
+        raise InvalidAvatar("用意していない動物です。")
+    if accessory is not None:
+        rule = _RULES_BY_KEY.get(accessory)
+        if rule is None:
+            raise InvalidAvatar("用意していない小物です。")
+        if not _is_unlocked(rule, get_stats(session, user.id, today)):
+            raise InvalidAvatar("この小物はまだ使えません。")
+    user.avatar_animal = animal
+    user.avatar_accessory = accessory
+    session.flush()
+    return user
+
+
+def _is_unlocked(rule: AccessoryRule, stats: ProfileStats) -> bool:
+    if rule.requirement_kind is None:
+        return True
+    have = stats.vocabulary_count if rule.requirement_kind == "vocabulary" else stats.known_count
+    return have >= rule.requirement_count
