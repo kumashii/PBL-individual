@@ -336,24 +336,41 @@ export type Profile = {
   stats: ProfileStats;
 };
 
-export function getProfile(): Promise<Profile> {
-  return request<Profile>("/api/profile");
+/**
+ * API の答えを、画面が使う形にそろえる。
+ * 画面（Vercel）は API（Render）より先に新しくなるので、デプロイの間は、まだ `avatar` や `accessories` を返さない
+ * 古い API と話すことがある。そのときも画面全体が止まらないよう、無い値は「未設定」として埋める（issue #80）。
+ */
+function normalizeProfile(raw: Partial<Profile> & Pick<Profile, "email" | "display_name" | "stats">): Profile {
+  return {
+    ...raw,
+    avatar: { animal: raw.avatar?.animal ?? null, accessory: raw.avatar?.accessory ?? null },
+    accessories: raw.accessories ?? [],
+  };
+}
+
+export async function getProfile(): Promise<Profile> {
+  return normalizeProfile(await request<Profile>("/api/profile"));
 }
 
 /** 表示名を保存する。空・長すぎる名前は INVALID_REQUEST（400）で、message に理由が入る。 */
-export function updateDisplayName(displayName: string): Promise<Profile> {
-  return request<Profile>("/api/profile", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ display_name: displayName }),
-  });
+export async function updateDisplayName(displayName: string): Promise<Profile> {
+  return normalizeProfile(
+    await request<Profile>("/api/profile", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ display_name: displayName }),
+    }),
+  );
 }
 
 /** アイコンの動物と小物を保存する。用意していない名前・まだ使えない小物は INVALID_REQUEST（400）。 */
-export function updateAvatar(avatar: Avatar): Promise<Profile> {
-  return request<Profile>("/api/profile/avatar", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(avatar),
-  });
+export async function updateAvatar(avatar: Avatar): Promise<Profile> {
+  return normalizeProfile(
+    await request<Profile>("/api/profile/avatar", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(avatar),
+    }),
+  );
 }
