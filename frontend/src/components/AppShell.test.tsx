@@ -8,6 +8,7 @@ import { AppShell } from "@/components/AppShell";
 const auth = vi.hoisted(() => ({
   user: null as { email: string } | null,
   pathname: "/",
+  displayName: null as string | null,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -25,10 +26,21 @@ vi.mock("@/components/VocabularyProvider", () => ({
   useVocabulary: () => ({ items: [], loading: false, error: null, refresh: async () => undefined }),
 }));
 
+vi.mock("@/components/ProfileProvider", () => ({
+  useProfile: () => ({
+    displayName: auth.displayName,
+    avatar: { animal: null, accessory: null },
+    loading: false,
+    setDisplayName: () => undefined,
+    setAvatar: () => undefined,
+  }),
+}));
+
 afterEach(() => {
   cleanup();
   auth.user = null;
   auth.pathname = "/";
+  auth.displayName = null;
 });
 
 /** 押すたびに数が増える中身。作り直されると 0 に戻るので、状態が残ったかを確かめられる。 */
@@ -99,5 +111,36 @@ describe("全画面の骨組み（issue #72）", () => {
 
     expect(container.firstElementChild?.className).toBe("app-plain");
     expect(screen.queryByRole("button", { name: "ログアウト" })).toBeNull();
+  });
+});
+
+describe("メニュー下のプロフィールへの入口（issue #76）", () => {
+  it("表示名と頭文字を出し、押すとプロフィールを開く", () => {
+    auth.user = { email: "user@example.com" };
+    auth.displayName = "taro";
+    renderShell();
+
+    const link = screen.getByRole("link", { name: "プロフィール（taro）" });
+    expect(link.getAttribute("href")).toBe("/profile");
+    expect(link.getAttribute("aria-current")).toBeNull();
+    expect(link.textContent).toContain("T");
+    expect(link.textContent).toContain("user@example.com");
+  });
+
+  it("名前をまだ決めていなければ「名前を決める」と出す", () => {
+    auth.user = { email: "user@example.com" };
+    renderShell();
+
+    const link = screen.getByRole("link", { name: "プロフィール（user@example.com）" });
+    expect(link.textContent).toContain("名前を決める");
+  });
+
+  it("プロフィールを開いている間は、今いる画面として印を付ける", () => {
+    auth.user = { email: "user@example.com" };
+    auth.pathname = "/profile";
+    renderShell();
+
+    const link = screen.getByRole("link", { name: "プロフィール（user@example.com）" });
+    expect(link.getAttribute("aria-current")).toBe("page");
   });
 });

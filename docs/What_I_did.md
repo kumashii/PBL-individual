@@ -708,7 +708,7 @@
 
 - **日付**: 2026-12-07
 - **issue**: [#72](https://github.com/kumashii/PBL-individual/issues/72)
-- **プルリクエスト**: [#73](https://github.com/kumashii/PBL-individual/pull/73)
+- **プルリクエスト**: [#73](https://github.com/kumashii/PBL-individual/pull/73)（マージ済み、2026-12-07）
 - **何をしたか**:
   全画面の骨組み（`AppShell`）は、ログインの確認が終わるまではヘッダーだけの形、終わるとメニュー付きの形で、各画面の中身を別の場所に置いていた。React は置き場所が変わると中身を作り直すので、確認が終わる前に字幕を取り込むと、「◯件の字幕を保存しました」の帯、「学習を始める」、選んだファイルや入力途中の URL が消えていた（データは保存されていた）。中身は、メニューの有り無しにかかわらず同じ入れ物の同じ位置に置き、入れ替えるのはヘッダーとメニューだけにした。メニューが無いときの入れ物は `display: contents` にして、見た目は変えていない。設計書（0.32）を更新した。このファイルでは、PR #71 の節をマージ済みに直した。
 - **追加したファイル**:
@@ -722,3 +722,98 @@
   `npx tsc --noEmit` と `npx vitest run`（`48 passed`。`AppShell.test.tsx` に 4 件追加。ログインの確認が後から終わっても・ログアウトしても中身の状態が残ること、メニューが無いときの入れ物の形、ログイン画面ではメニューを出さないこと）が通ることを確認した。直す前のコードでは 4 件とも失敗した。手元のログイン画面を、直す前と後で PC とスマホの幅で撮り、画像が完全に同じであることを確かめた。取り込み直後に帯が残ることの画面での確認は、stg に入ったあとに行う。詳細は [`docs/verification-log.md`](./verification-log.md) の「取り込んだ直後に成功の帯が消える不具合（issue #72）」を参照。
 - **つまずいたこと**:
   なし。
+
+## E2E から「左のメニューが出るまで待つ」を外す（PR #75）
+
+- **日付**: 2026-12-07
+- **issue**: [#72](https://github.com/kumashii/PBL-individual/issues/72)
+- **プルリクエスト**: [#75](https://github.com/kumashii/PBL-individual/pull/75)（マージ済み、2026-12-08）
+- **何をしたか**:
+  PR #71 の E2E には、ログインの直後と画面の読み直しの直後に、「ログアウト」のボタン（左のメニュー）が出るまで待つ手順を入れていた。#72 の不具合（ログインの確認が終わると画面の中身が作り直される）を避けるための回り道だった。PR #73 で不具合を直したので、この待ちを外した。待たずに取り込んでも帯と「学習を始める」が残れば、#72 が直ったことを E2E でも確かめられる。
+- **変更したファイル**:
+  - `e2e/tests/study-flow.spec.ts`
+  - `docs/What_I_did.md`
+- **なぜ**:
+  issue #72 の完了条件の 1 つ。待ちを残したままだと、同じ不具合が戻っても E2E が気づかない。
+- **どう確かめたか**:
+  `e2e` で `npx tsc --noEmit` が通ることを確認した。待ちを外した E2E が stg を相手に通るかは、この PR の GitHub Actions（e2e）で確かめる。stg には PR #73 の修正がもう入っている。
+- **つまずいたこと**:
+  なし。
+
+## プロフィール画面で、表示名と学習の記録を見られるようにする（PR #78）
+
+- **日付**: 2026-12-08
+- **issue**: [#76](https://github.com/kumashii/PBL-individual/issues/76)
+- **プルリクエスト**: [#78](https://github.com/kumashii/PBL-individual/pull/78)（マージ済み、2026-12-08）
+- **何をしたか**:
+  プロフィール画面（`/profile`）を作った（FR-013）。`users` に表示名の列 `display_name`（20 文字まで）を足し（マイグレーション 0008）、`GET` / `PUT /api/profile` で、ログイン中の本人の表示名を読み書きできるようにした。前後の空白を除いて 1〜20 文字で、空・長すぎる・改行入りの名前は理由を返して保存しない。画面でも送る前に同じ決まりで確かめ、同じ言葉を出す。学習の記録は、今ある単語帳の行（保存した日時と復習の最後の答え）から数える。単語帳の単語数、復習した単語数（一度でも答えた数）、覚えた・まだの数、単語帳の中身の割合の帯、最近 8 週の保存数の棒グラフと、単語帳の単語数の折れ線グラフを出す。週は日本時間の月曜日から数える。新しい記録の表は足していない。プロフィールへは、左のメニューの一番下（頭文字の丸、表示名、メールアドレス、「›」）から入る。見せ方は、オーナーがモックで決めた（メニューの項目には並べない、名前を大きく見せる形、グラフを足して統計のページのようにする、軸の書き方）。要件定義書（0.13）・設計書（0.33）・README を更新した。
+- **追加したファイル**:
+  - `backend/alembic/versions/0008_profile_add_display_name.py`、`backend/app/api/profile.py`、`backend/app/services/profile.py`、`backend/tests/test_profile.py`
+  - `frontend/src/app/profile/page.tsx`、`frontend/src/components/ProfileView.tsx`、`frontend/src/components/ProfileView.test.tsx`、`frontend/src/components/ProfileProvider.tsx`、`frontend/src/lib/profile.ts`、`frontend/src/lib/profile.test.ts`
+- **変更したファイル**:
+  - `backend/app/main.py`、`backend/app/models.py`、`backend/app/schemas.py`
+  - `frontend/src/app/layout.tsx`、`frontend/src/app/globals.css`、`frontend/src/components/AppShell.tsx`、`frontend/src/components/AppShell.test.tsx`、`frontend/src/components/AppMark.test.tsx`、`frontend/src/lib/api.ts`
+  - `README.md`、`docs/requirements.md`、`docs/design.md`、`docs/verification-log.md`、`docs/What_I_did.md`
+- **なぜ**:
+  issue #76。自分の名前を決められるようにし、これまでにどれだけ復習したかを見て、続ける励みにするため。
+- **どう確かめたか**:
+  `docker compose exec backend pytest`（`408 passed, 1 warning`。`test_profile.py` に 20 件、レビューの提案で `test_auth.py` のログインが要る API の一覧に `GET` / `PUT /api/profile` の 2 件を追加。0 件でも 8 週ぶんを返すこと、覚えた・まだ・まだ答えていないの数、他人の単語を数えないこと、通行証なし・改ざんは 401、名前の保存と読み直し、20 文字は通り 21 文字・空・空白だけ・改行入り・知らない項目は 400、他人の名前を変えないこと、ログインしても表示名を上書きしないこと、日曜の深夜と月曜の 0 時台が日本時間で別の週になること、8 週より前の単語も合計に入ること）が通ることを確認した。文字数の確かめと、本人の分だけに絞る条件をそれぞれわざと外すと、テストが失敗することも確かめた。フロントエンドは `npx tsc --noEmit`、`npx vitest run`（`63 passed`。15 件追加）、CI と同じダミーの値での `next build` が通った。手元の画面で、単語が 0 件でも数とグラフが崩れないこと、21 文字の名前で「名前は 20 文字以内にしてください。」と「21 / 20」が出て送られないことを確かめた（手元のアカウントの名前は保存していない）。詳細は [`docs/verification-log.md`](./verification-log.md) の「プロフィール画面（issue #76）」を参照。
+- **つまずいたこと**:
+  幅の狭い画面で、4 つの数のカードが 3 枚と 1 枚に分かれ、1 枚だけ浮いて見えた。横 1 列か 2 枚ずつ 2 段にし、切り替えは画面の幅ではなく中身の幅で決めるようにした（メニューの開け閉めで中身の幅が変わるため）。また、オーナーに「まだ」の色が数（茶色）と帯（黄色）で違うと指摘され、両方を同じ橙にそろえた。そのあと、重く見えるとのことで、緑と橙を明るめ（#3f9e00、#f59a00）にした。この明るさでは、色の見え方によって緑と橙が近く見え、橙の数字は白地との差も小さくなる。帯の切れ目と、数を書いた凡例でも見分けられるので、オーナーの好みを優先した。復習した単語が 0 のときに出していた「復習で『覚えた』『まだ』と答えると、ここに数が出ます。」と「復習へ」のリンクも、いらないとのことで外した。
+
+## プロフィール画面のグラフの下の説明文を外す（PR #79）
+
+- **日付**: 2026-12-08
+- **issue**: [#76](https://github.com/kumashii/PBL-individual/issues/76)
+- **プルリクエスト**: [#79](https://github.com/kumashii/PBL-individual/pull/79)（マージ済み、2026-12-08）
+- **何をしたか**:
+  プロフィール画面の一番下にあった説明文（「棒や点にマウスを乗せると、その週の数が出ます。週は月曜日から数えます。単語帳から消した単語は数えません。」）と、その CSS を外した。マウスを乗せると数が出る動きと、読み上げ用の見えない表はそのまま。設計書の 5.1 を直した。このファイルでは、PR #78 の節をマージ済みに直した。
+- **変更したファイル**:
+  - `frontend/src/components/ProfileView.tsx`、`frontend/src/app/globals.css`
+  - `docs/design.md`、`docs/What_I_did.md`
+- **なぜ**:
+  オーナーが、いらないと判断したため。この変更は PR #78 がマージされたあとに push したので、#78 には入らず、別の PR にした。
+- **どう確かめたか**:
+  `cd frontend && npx tsc --noEmit` と `npx vitest run`（`63 passed`）が通ることを確認した。
+- **つまずいたこと**:
+  なし。
+
+## プロフィールのアイコンを、動物と小物から選べるようにする（PR #81）
+
+- **日付**: 2026-12-08
+- **issue**: [#80](https://github.com/kumashii/PBL-individual/issues/80)
+- **プルリクエスト**: [#81](https://github.com/kumashii/PBL-individual/pull/81)（マージ済み、2026-12-08）
+- **何をしたか**:
+  プロフィールのアイコン（名前の横の丸）を、アプリが用意した動物 12 種から選べるようにし、小物（リボン・メガネ・ヘッドホン・ベレー帽・マフラー・王冠）を 1 つ重ねられるようにした。絵は SVG でアプリに同梱し（`components/Avatar`）、`users` には選んだ動物と小物の名前だけを置く（マイグレーション 0009 で `avatar_animal`・`avatar_accessory` を追加）。`PUT /api/profile/avatar` で保存し、`GET /api/profile` は、今のアイコンと、小物ごとに使えるかと条件を返す。リボン以外の小物は、ごほうびとして、単語帳の単語数（メガネ 30 語）や覚えた数（ヘッドホン 50 語〜王冠 500 語）が条件に届くと使えるようになる。条件は今の数で判定し、新しい記録は増やしていないので、覚えた数が条件を下回ると小物は外れて見える。用意していない名前と、まだ使えない小物は保存しない。画面では、プロフィールの「アイコンを変える」で小さな窓を開き、上の見本で組み合わせを見ながら、「動物」「小物」のタブで選んで「これにする」で保存する。まだ使えない小物は薄くし、鍵と条件を出して押せないようにした。左のメニューの丸も同じアイコンにした。見せ方（窓で開く、タブ、小物の種類）と条件の数は、オーナーがモックで決めた。要件定義書（0.14）・設計書（0.34）・README を更新した。このファイルでは、PR #79 の節をマージ済みに直した。
+- **追加したファイル**:
+  - `backend/alembic/versions/0009_avatar_add_avatar_columns.py`
+  - `frontend/src/components/Avatar.tsx`、`frontend/src/components/Avatar.test.tsx`、`frontend/src/components/AvatarDialog.tsx`、`frontend/src/lib/avatar.ts`
+- **変更したファイル**:
+  - `backend/app/api/profile.py`、`backend/app/services/profile.py`、`backend/app/models.py`、`backend/app/schemas.py`、`backend/tests/test_profile.py`、`backend/tests/test_auth.py`
+  - `frontend/src/app/globals.css`、`frontend/src/components/AppShell.tsx`、`frontend/src/components/AppShell.test.tsx`、`frontend/src/components/AppMark.test.tsx`、`frontend/src/components/ProfileProvider.tsx`、`frontend/src/components/ProfileView.tsx`、`frontend/src/components/ProfileView.test.tsx`、`frontend/src/lib/api.ts`
+  - `README.md`、`docs/requirements.md`、`docs/design.md`、`docs/verification-log.md`、`docs/What_I_did.md`
+- **なぜ**:
+  issue #80。アイコンを自分らしくできるようにするため。写真のアップロードは画像の置き場所が要り、登録や料金がかかりうるので、同梱の絵から選ぶ形にした。小物とごほうびは、オーナーの希望で同じ PR に入れた。
+- **どう確かめたか**:
+  `docker compose exec backend pytest`（`422 passed, 1 warning`。`test_profile.py` に 13 件、`test_auth.py` に 1 件追加。未設定のときの形と小物の条件、動物と小物の保存と読み直し、頭文字に戻せること、用意していない動物・小物とまだ使えない小物と知らない項目と小物を省いた送り方は 400、単語帳が 30 語に届くとメガネ・覚えた数が 50 に届くとヘッドホンが使えること、覚えた数が減ると小物が外れて見えること、他人のアイコンを変えないこと、通行証なしは 401）が通ることを確認した。小物の条件の確かめと、動物の名前の確かめをそれぞれわざと外すと、テストが失敗することも確かめた。フロントエンドは `npx tsc --noEmit`、`npx vitest run`（`74 passed`。11 件追加。窓の中で Tab が回ることと、Esc で閉じることを含む）が通った。手元の画面で、窓を開き、ネコとリボンを選んで保存すると、プロフィールとメニューの丸が変わり、再読み込みしても残ることを確かめた。まだ使えない小物は薄く、鍵と条件が出た。確かめたあと、手元のアカウントのアイコンは未設定に戻した。詳細は [`docs/verification-log.md`](./verification-log.md) の「プロフィールのアイコン（issue #80）」を参照。
+- **つまずいたこと**:
+  名前が無い人には、動物を選ばないときに頭文字ではなく人の形が出るのに、選ぶ窓では「頭文字」と書いていた。名前が無いときは「なし」と書くようにした。レビューで、メガネの境目のテストが無いこと、API に小物を送らないと保存済みの小物が消えること、窓を開いているときに Tab でフォーカスが窓の外へ出ることを指摘された。境目のテストを足し、動物と小物を必ず送らせ（省くと 400）、Tab を窓の中で回すようにした。手元でのビルドは、開発中の画面のサーバーと同じフォルダを使うので行わず、CI のビルドで確かめることにした。
+
+## デプロイの間に、プロフィール画面が開けなくなる不具合を直す（PR #82）
+
+- **日付**: 2026-12-08
+- **issue**: [#80](https://github.com/kumashii/PBL-individual/issues/80)
+- **プルリクエスト**: [#82](https://github.com/kumashii/PBL-individual/pull/82)
+- **何をしたか**:
+  PR #81 を `dev` に入れた直後、stg でプロフィールを開くと「This page couldn't load」になった。画面（Vercel）は 1 分ほどで新しくなるのに、API（Render）は作り直しとマイグレーションに数分かかる。その間の古い API は `avatar` と `accessories` を返さず、新しい画面がそれを読もうとして止まっていた。メニューの丸も同じ値を使うので、画面全体が出なくなっていた。`lib/api` でプロフィールの答えをそろえ、無い値は「未設定」（動物も小物もなし、小物の一覧は空）として埋めるようにした。このファイルでは、PR #75 と PR #81 の節をマージ済みに直した。
+- **追加したファイル**:
+  - `frontend/src/lib/api.test.ts`
+- **変更したファイル**:
+  - `frontend/src/lib/api.ts`
+  - `docs/design.md`、`docs/verification-log.md`、`docs/What_I_did.md`
+- **なぜ**:
+  stg と同じく本番も、画面の方が先に新しくなる。リリースのたびに数分、画面全体が止まるのを防ぐため。
+- **どう確かめたか**:
+  `cd frontend && npx tsc --noEmit` と `npx vitest run`（`76 passed`。`api.test.ts` に 2 件追加。アイコンを返さない古い API の答えでも未設定として埋めること、返す API ならそのまま使うこと）が通ることを確認した。
+- **つまずいたこと**:
+  PR #81 では、画面と API が同じときに新しくなる前提で書いていた。新しい値を読む画面は、古い API と話す時間があることを考えて作る必要があった。

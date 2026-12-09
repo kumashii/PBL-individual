@@ -164,3 +164,69 @@ class AiUsageRead(BaseModel):
     limit: int
     remaining: int
 
+
+
+# プロフィール（issue #76）
+
+
+class ProfileUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # 空・長すぎる・使えない文字の確かめは services でまとめて行い、理由ごとの日本語を返す。
+    # ここの上限は、とても長い本文をそのまま受け取らないための守りだけ。
+    display_name: str = Field(max_length=1000)
+
+
+class ProfileWeekRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    week_start: date_type
+    saved: int
+    total: int
+
+
+class ProfileStatsRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    vocabulary_count: int
+    reviewed_count: int
+    known_count: int
+    learning_count: int
+    unreviewed_count: int
+    weeks: list[ProfileWeekRead]
+
+
+class AvatarRead(BaseModel):
+    # 選んだ動物（未設定なら null で、頭文字の丸を出す）と、今つけて見せる小物（issue #80）。
+    animal: str | None
+    accessory: str | None
+
+
+class AccessoryRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    key: str
+    unlocked: bool
+    # 使えるようになる条件。"vocabulary"（単語帳の単語数）か "known"（覚えた数）。最初から使えるものは null。
+    requirement_kind: Literal["vocabulary", "known"] | None
+    requirement_count: int
+
+
+class AvatarUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # 選べる名前かどうかは services で確かめ、理由ごとの日本語を返す。ここは長すぎる値を受け取らない守りだけ。
+    # どちらも省略させない（省略を null と同じに扱うと、動物だけ送ったときに保存済みの小物が黙って消えるため）。
+    # 未設定に戻すときは、null をはっきり送る。
+    animal: str | None = Field(max_length=50)
+    accessory: str | None = Field(max_length=50)
+
+
+class ProfileRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    email: str | None
+    display_name: str | None
+    avatar: AvatarRead
+    accessories: list[AccessoryRead]
+    stats: ProfileStatsRead

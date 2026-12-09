@@ -261,9 +261,98 @@ body {
   padding: 0 4px;
 }
 
+/* 名前とメールアドレスの所。押すとプロフィールを開く（issue #76）。押せるとわかるよう、右に「›」を付ける。 */
+.sidebar-me {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 8px 10px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.sidebar-me:hover,
+.sidebar-me:focus-visible {
+  background: #f1f1f1;
+}
+
+.sidebar-me[aria-current="page"] {
+  background: var(--color-blue-soft);
+  border-color: #84d8ff;
+}
+
+/* プロフィールのアイコン（issue #80）。動物の絵の上に、小物を同じ大きさの層で重ねる。 */
+.avatar {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  border-radius: 50%;
+}
+
+.avatar svg {
+  display: block;
+}
+
+.avatar-initial {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  line-height: 1;
+  color: #ffffff;
+  background: var(--color-blue);
+}
+
+.avatar-accessory {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+
+.sidebar-me-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.35;
+}
+
+.sidebar-me-name {
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-me-hint {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #1480b3;
+}
+
+.sidebar-me-arrow {
+  flex: 0 0 auto;
+  display: flex;
+  color: #8a8a8a;
+}
+
+.sidebar-me:hover .sidebar-me-arrow {
+  color: var(--color-text);
+}
+
+.sidebar-me[aria-current="page"] .sidebar-me-arrow {
+  color: #1480b3;
+}
+
 .sidebar-email {
   font-size: 0.8rem;
-  color: #6f6f6f;
+  color: #5f5f5f;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -291,7 +380,8 @@ body {
 .sidebar.is-collapsed .sidebar-title,
 .sidebar.is-collapsed .sidebar-toggle,
 .sidebar.is-collapsed .sidebar-note,
-.sidebar.is-collapsed .sidebar-email,
+.sidebar.is-collapsed .sidebar-me-text,
+.sidebar.is-collapsed .sidebar-me-arrow,
 .sidebar.is-collapsed .sidebar-signout-text {
   display: none;
 }
@@ -332,6 +422,12 @@ body {
 
 .sidebar.is-collapsed .sidebar-user {
   padding: 0;
+}
+
+.sidebar.is-collapsed .sidebar-me {
+  width: 60px;
+  justify-content: center;
+  padding: 6px 0;
 }
 
 .sidebar.is-collapsed .sidebar-signout {
@@ -406,8 +502,22 @@ body {
   }
 
   .sidebar-note,
-  .sidebar-email {
+  .sidebar-me-text,
+  .sidebar-me-arrow {
     display: none;
+  }
+
+  .sidebar-user,
+  .sidebar.is-collapsed .sidebar-user {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .sidebar-me,
+  .sidebar.is-collapsed .sidebar-me {
+    width: auto;
+    min-height: 44px;
+    padding: 2px;
   }
 
   .sidebar.is-collapsed .sidebar-label {
@@ -1634,4 +1744,521 @@ a.button-secondary {
   margin: 0;
   font-size: 1.3rem;
   font-weight: 800;
+}
+
+/* ---- プロフィール画面（issue #76） ---- */
+
+.profile {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.profile h2 {
+  margin: 0;
+  font-size: 1.6rem;
+  font-weight: 900;
+}
+
+.profile-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px;
+  padding: 24px 28px;
+}
+
+.profile-avatar {
+  flex: 0 0 80px;
+}
+
+.profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.profile-name-block {
+  flex: 1 1 240px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.profile-label {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #5f5f5f;
+}
+
+.profile-name {
+  font-size: 1.6rem;
+  font-weight: 900;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.profile-name.is-empty {
+  font-size: 1.2rem;
+  color: #5f5f5f;
+}
+
+.profile-email {
+  font-size: 0.9rem;
+  color: #5f5f5f;
+  overflow-wrap: anywhere;
+}
+
+.profile-saved {
+  margin-top: 4px;
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: #3f7f00;
+}
+
+.profile-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.profile-name-form {
+  flex: 1 1 320px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.profile-name-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.profile-name-input {
+  flex: 1 1 220px;
+  min-width: 0;
+  padding: 12px 14px;
+  font: inherit;
+  font-size: 1rem;
+  border: 2px solid var(--color-border);
+  border-radius: 12px;
+  background: #f7f7f7;
+}
+
+.profile-name-input:focus {
+  outline: none;
+  border-color: var(--color-blue);
+  background: #ffffff;
+}
+
+.profile-name-input[aria-invalid="true"] {
+  border-color: var(--color-red);
+  background: #fff7f7;
+}
+
+.profile-name-hint {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.85rem;
+  color: #5f5f5f;
+}
+
+.profile-name-error {
+  font-weight: 700;
+  color: #d01b1b;
+}
+
+.profile-name-count {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.profile-name-count.is-over {
+  font-weight: 700;
+  color: #d01b1b;
+}
+
+.profile-heading {
+  margin: 8px 0 0;
+  font-size: 1.25rem;
+  font-weight: 900;
+}
+
+/* 4 枚は横 1 列か、2 枚ずつ 2 段にする。3 枚と 1 枚に分かれると、1 枚だけ浮いて見えるため。 */
+.profile-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@container (max-width: 760px) {
+  .profile-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.profile-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 18px 20px;
+}
+
+.profile-tile-label {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: #4b4b4b;
+}
+
+.profile-tile-value {
+  font-size: 2.2rem;
+  font-weight: 900;
+  line-height: 1.1;
+}
+
+.profile-tile-value.is-blue {
+  color: #1480b3;
+}
+
+.profile-tile-value.is-green {
+  color: #3f9e00;
+}
+
+.profile-tile-value.is-orange {
+  color: #f59a00;
+}
+
+.profile-tile-unit {
+  margin-left: 4px;
+  font-size: 0.95rem;
+  color: var(--color-text);
+}
+
+.profile-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.profile-breakdown-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px 16px;
+}
+
+.profile-breakdown h3,
+.profile-chart h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.profile-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+}
+
+.profile-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.profile-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+/* 覚えた（緑）とまだ（橙）は、上の数の色と同じにする（帯と数で色が違うと、同じものに見えないため）。
+   重く見えない明るさにした（オーナーの判断）。この明るさでは、色の見え方によって緑と橙が近く見えるので、
+   帯の切れ目と、数を書いた凡例で見分けられるようにしている。 */
+.is-known.profile-swatch,
+.profile-bar-part.is-known {
+  background: #3f9e00;
+}
+
+.is-learning.profile-swatch,
+.profile-bar-part.is-learning {
+  background: #f59a00;
+}
+
+.is-unreviewed.profile-swatch,
+.profile-bar-part.is-unreviewed {
+  background: #d4d4d4;
+}
+
+.profile-bar {
+  display: flex;
+  gap: 2px;
+  height: 28px;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.profile-bar.is-empty {
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85rem;
+  color: #5f5f5f;
+  background: #f1f1f1;
+}
+
+.profile-bar-part {
+  flex: 1 1 0;
+  min-width: 4px;
+}
+
+.profile-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 16px;
+}
+
+.profile-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.profile-chart-plot {
+  position: relative;
+}
+
+.profile-chart svg {
+  display: block;
+}
+
+.chart-grid {
+  stroke: #ececec;
+  stroke-width: 1;
+}
+
+.chart-axis {
+  stroke: #bdbdbd;
+  stroke-width: 1;
+}
+
+.chart-tick {
+  font-size: 13px;
+  fill: #4b4b4b;
+}
+
+.chart-axis-title {
+  font-size: 13px;
+  font-weight: 700;
+  fill: #4b4b4b;
+}
+
+.chart-last {
+  font-size: 13px;
+  font-weight: 800;
+  fill: var(--color-text);
+}
+
+.chart-bar {
+  fill: #1899d6;
+}
+
+.chart-bar.is-on {
+  fill: #0e6a96;
+}
+
+.chart-line {
+  fill: none;
+  stroke: #1899d6;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.chart-dot {
+  fill: #1899d6;
+  stroke: #ffffff;
+  stroke-width: 2;
+}
+
+.chart-tip {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  padding: 6px 10px;
+  font-size: 0.8rem;
+  white-space: nowrap;
+  color: #ffffff;
+  background: #3c3c3c;
+  border-radius: 8px;
+  pointer-events: none;
+}
+
+/* ---- アイコンを選ぶ小さな窓（issue #80） ---- */
+
+.avatar-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(40, 40, 40, 0.45);
+}
+
+.avatar-dialog {
+  width: 560px;
+  max-width: 100%;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  background: #ffffff;
+  border-radius: 20px;
+}
+
+.avatar-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.avatar-dialog-head h3 {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 900;
+}
+
+.avatar-dialog-close {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #4b4b4b;
+  background: #f1f1f1;
+  border: none;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.avatar-dialog-preview {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px;
+  font-weight: 800;
+  background: #f7f7f7;
+  border-radius: 14px;
+}
+
+.avatar-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: #f1f1f1;
+  border-radius: 12px;
+}
+
+.avatar-tab {
+  flex: 1 1 0;
+  min-height: 44px;
+  padding: 8px;
+  font: inherit;
+  font-weight: 800;
+  color: #5f5f5f;
+  background: transparent;
+  border: none;
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+.avatar-tab[aria-selected="true"] {
+  color: #1480b3;
+  background: #ffffff;
+}
+
+/* タブを切り替えても窓の高さが変わらないように、動物の一覧が入る高さを取っておく。 */
+.avatar-panel {
+  min-height: 300px;
+}
+
+.avatar-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.avatar-grid.is-accessories {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.avatar-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 2px;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #4b4b4b;
+  background: none;
+  border: 3px solid transparent;
+  border-radius: 14px;
+  cursor: pointer;
+}
+
+.avatar-option:hover:not(:disabled) {
+  background: #f1f1f1;
+}
+
+.avatar-option[aria-pressed="true"] {
+  border-color: var(--color-blue);
+}
+
+.avatar-option:disabled {
+  cursor: not-allowed;
+}
+
+.avatar-option:disabled .avatar {
+  opacity: 0.35;
+}
+
+.avatar-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.7rem;
+  color: #5f5f5f;
+}
+
+.avatar-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+@media (max-width: 520px) {
+  .avatar-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .avatar-grid.is-accessories {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }

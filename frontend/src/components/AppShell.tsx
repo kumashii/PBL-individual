@@ -5,6 +5,8 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { AppMark } from "@/components/AppMark";
+import { Avatar } from "@/components/Avatar";
+import { useProfile } from "@/components/ProfileProvider";
 import { useVocabulary } from "@/components/VocabularyProvider";
 import { SIGN_IN_PATH } from "@/lib/api";
 import { authClient } from "@/lib/auth/client";
@@ -23,6 +25,7 @@ type NavItem = { href: string; label: string; note: string; icon: ReactNode };
  * 全画面の骨組み。ログインしていれば左にメニューを置き、右に各画面の中身を出す（issue #48）。
  * ログイン・登録の画面と、ログインしていない間は、アプリ名だけのヘッダーにする。
  * 単語帳の件数をどの画面からも見られるように、メニューに件数を出す。
+ * 一番下には表示名とメールアドレスを出し、押すとプロフィールを開く（issue #76）。
  */
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -56,6 +59,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 function Sidebar({ pathname, email }: { pathname: string; email: string }) {
   const { items, loading, error } = useVocabulary();
+  const { displayName, avatar, loading: profileLoading } = useProfile();
   const [signingOut, setSigningOut] = useState(false);
   const area: Area = pathname.startsWith("/study/") ? "study" : "other";
   const [stored, setStored] = useState<Partial<Record<Area, boolean>>>({});
@@ -177,9 +181,31 @@ function Sidebar({ pathname, email }: { pathname: string; email: string }) {
       </nav>
 
       <div className="sidebar-user">
-        <span className="sidebar-email" title={email}>
-          {email}
-        </span>
+        {/* 名前とメールアドレスの所を押すと、プロフィールを開く（issue #76）。
+            プロフィールは学習の画面ではないので、上のメニューの項目には並べない（オーナーの判断）。 */}
+        <Link
+          href="/profile"
+          className="sidebar-me"
+          aria-current={pathname === "/profile" ? "page" : undefined}
+          aria-label={`プロフィール（${displayName ?? email}）`}
+          title={collapsed ? "プロフィール" : undefined}
+        >
+          {/* 選んだ動物と小物（issue #80）。選んでいなければ頭文字の丸、名前も無ければ人の形。 */}
+          <Avatar animal={avatar.animal} accessory={avatar.accessory} name={displayName} size={36} className="sidebar-avatar" />
+          <span className="sidebar-me-text">
+            {displayName ? (
+              <span className="sidebar-me-name">{displayName}</span>
+            ) : (
+              <span className="sidebar-me-hint">{profileLoading ? "" : "名前を決める"}</span>
+            )}
+            <span className="sidebar-email" title={email}>
+              {email}
+            </span>
+          </span>
+          <span className="sidebar-me-arrow" aria-hidden="true">
+            <ChevronIcon />
+          </span>
+        </Link>
         <button
           type="button"
           className="button-secondary sidebar-signout"
@@ -250,6 +276,14 @@ function SignOutIcon() {
       <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3" />
       <path d="M10 16l-4-4 4-4" />
       <path d="M6 12h10" />
+    </Svg>
+  );
+}
+
+function ChevronIcon() {
+  return (
+    <Svg size={18}>
+      <path d="M9 6l6 6-6 6" />
     </Svg>
   );
 }

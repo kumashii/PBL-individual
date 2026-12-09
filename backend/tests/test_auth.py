@@ -40,6 +40,9 @@ PROTECTED = [
     ("GET", f"/api/sources/{uuid.UUID(int=1)}/translations", None),
     ("POST", f"/api/sources/{uuid.UUID(int=1)}/translations", {"cue_ids": [str(uuid.UUID(int=2))]}),
     ("GET", "/api/ai/usage", None),
+    ("GET", "/api/profile", None),
+    ("PUT", "/api/profile", {"display_name": "山田"}),
+    ("PUT", "/api/profile/avatar", {"animal": "cat", "accessory": None}),
 ]
 
 

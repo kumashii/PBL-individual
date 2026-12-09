@@ -290,3 +290,87 @@ export async function generateTranslations(sourceId: string, cueIds: string[]): 
   });
   return body.items;
 }
+
+// プロフィール（issue #76）
+
+export type ProfileWeek = {
+  /** その週の月曜日（日本時間、YYYY-MM-DD）。 */
+  week_start: string;
+  /** その週に新しく保存した単語の数。 */
+  saved: number;
+  /** その週の終わりに単語帳にあった単語の数。 */
+  total: number;
+};
+
+export type ProfileStats = {
+  vocabulary_count: number;
+  /** 復習で一度でも答えた単語の数（覚えた + まだ）。 */
+  reviewed_count: number;
+  known_count: number;
+  learning_count: number;
+  unreviewed_count: number;
+  /** 今週を含む最近 8 週。古い週から並ぶ。 */
+  weeks: ProfileWeek[];
+};
+
+/** プロフィールのアイコン（issue #80）。animal が null なら、まだ選んでいない（頭文字の丸）。 */
+export type Avatar = {
+  animal: string | null;
+  /** 今つけて見せる小物。条件を下回った小物は null になる。 */
+  accessory: string | null;
+};
+
+export type Accessory = {
+  key: string;
+  unlocked: boolean;
+  /** 使えるようになる条件。vocabulary は単語帳の単語数、known は覚えた数。最初から使えるものは null。 */
+  requirement_kind: "vocabulary" | "known" | null;
+  requirement_count: number;
+};
+
+export type Profile = {
+  email: string | null;
+  display_name: string | null;
+  avatar: Avatar;
+  accessories: Accessory[];
+  stats: ProfileStats;
+};
+
+/**
+ * API の答えを、画面が使う形にそろえる。
+ * 画面（Vercel）は API（Render）より先に新しくなるので、デプロイの間は、まだ `avatar` や `accessories` を返さない
+ * 古い API と話すことがある。そのときも画面全体が止まらないよう、無い値は「未設定」として埋める（issue #80）。
+ */
+function normalizeProfile(raw: Partial<Profile> & Pick<Profile, "email" | "display_name" | "stats">): Profile {
+  return {
+    ...raw,
+    avatar: { animal: raw.avatar?.animal ?? null, accessory: raw.avatar?.accessory ?? null },
+    accessories: raw.accessories ?? [],
+  };
+}
+
+export async function getProfile(): Promise<Profile> {
+  return normalizeProfile(await request<Profile>("/api/profile"));
+}
+
+/** 表示名を保存する。空・長すぎる名前は INVALID_REQUEST（400）で、message に理由が入る。 */
+export async function updateDisplayName(displayName: string): Promise<Profile> {
+  return normalizeProfile(
+    await request<Profile>("/api/profile", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ display_name: displayName }),
+    }),
+  );
+}
+
+/** アイコンの動物と小物を保存する。用意していない名前・まだ使えない小物は INVALID_REQUEST（400）。 */
+export async function updateAvatar(avatar: Avatar): Promise<Profile> {
+  return normalizeProfile(
+    await request<Profile>("/api/profile/avatar", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(avatar),
+    }),
+  );
+}
