@@ -803,7 +803,7 @@
 
 - **日付**: 2026-12-08
 - **issue**: [#80](https://github.com/kumashii/PBL-individual/issues/80)
-- **プルリクエスト**: [#82](https://github.com/kumashii/PBL-individual/pull/82)
+- **プルリクエスト**: [#82](https://github.com/kumashii/PBL-individual/pull/82)（マージ済み、2026-12-08）
 - **何をしたか**:
   PR #81 を `dev` に入れた直後、stg でプロフィールを開くと「This page couldn't load」になった。画面（Vercel）は 1 分ほどで新しくなるのに、API（Render）は作り直しとマイグレーションに数分かかる。その間の古い API は `avatar` と `accessories` を返さず、新しい画面がそれを読もうとして止まっていた。メニューの丸も同じ値を使うので、画面全体が出なくなっていた。`lib/api` でプロフィールの答えをそろえ、無い値は「未設定」（動物も小物もなし、小物の一覧は空）として埋めるようにした。このファイルでは、PR #75 と PR #81 の節をマージ済みに直した。
 - **追加したファイル**:
@@ -817,3 +817,20 @@
   `cd frontend && npx tsc --noEmit` と `npx vitest run`（`76 passed`。`api.test.ts` に 2 件追加。アイコンを返さない古い API の答えでも未設定として埋めること、返す API ならそのまま使うこと）が通ることを確認した。
 - **つまずいたこと**:
   PR #81 では、画面と API が同じときに新しくなる前提で書いていた。新しい値を読む画面は、古い API と話す時間があることを考えて作る必要があった。
+
+## 3 回目のリリースのあと、本番での確認を記録する
+
+- **日付**: 2026-12-09
+- **issue**: [#80](https://github.com/kumashii/PBL-individual/issues/80)（[#76](https://github.com/kumashii/PBL-individual/issues/76) も同じリリース）
+- **プルリクエスト**: [#84](https://github.com/kumashii/PBL-individual/pull/84)
+- **何をしたか**:
+  リリース PR #83（`dev` → `main`）のマージのあと、本番の画面と API が新しくなったこと、マイグレーション 0008・0009 が当たったこと、プロフィールとアイコンが本番で使えることを確かめ、`docs/verification-log.md` に書いた。このファイルでは、PR #82 の節をマージ済みに直した。
+- **追加したファイル**: なし
+- **変更したファイル**:
+  - `docs/verification-log.md`、`docs/What_I_did.md`
+- **なぜ**:
+  リリース PR の「マージ後の確認」を記録に残すため。
+- **どう確かめたか**:
+  本番の Vercel のデプロイの状態を GitHub で見た。本番の API の `/api/health` と、ログインせずに `/api/profile` を呼んだ結果（401。存在しない住所は 404）を見た。ログインが要る確認（`/profile` が開く、表示名とアイコンの保存）は、オーナーが本番で行った。コードは変えていないので、自動テストは走らせていない。
+- **つまずいたこと**:
+  なし。
