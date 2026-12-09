@@ -822,7 +822,7 @@
 
 - **日付**: 2026-12-09
 - **issue**: [#80](https://github.com/kumashii/PBL-individual/issues/80)（[#76](https://github.com/kumashii/PBL-individual/issues/76) も同じリリース）
-- **プルリクエスト**: （作成後に追記）
+- **プルリクエスト**: [#84](https://github.com/kumashii/PBL-individual/pull/84)
 - **何をしたか**:
   リリース PR #83（`dev` → `main`）のマージのあと、本番の画面と API が新しくなったこと、マイグレーション 0008・0009 が当たったこと、プロフィールとアイコンが本番で使えることを確かめ、`docs/verification-log.md` に書いた。このファイルでは、PR #82 の節をマージ済みに直した。
 - **追加したファイル**: なし
